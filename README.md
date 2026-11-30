@@ -1,10 +1,10 @@
-# animate
+# bayang
 
 A fork of [cth9191/animate](https://github.com/cth9191/animate), a Claude Code skill for procedural canvas animation.
 
 What this fork adds on top of upstream:
 
-- **Generated video demos with a player site** at <https://vanipy.com/animate/> - a 60-second history-of-AI piece and a "Grow" piece, exported to MP4 and playable in the browser.
+- **Generated video demos with a player site** at <https://vanipy.com/bayang/> - a 60-second history-of-AI piece and a "Grow" piece, exported to MP4 and playable in the browser.
 - **Setup notes for reproducing the demos** and audio fixes for the demo pieces.
 - **One research note**: [using a Claude Code plugin from a cloud session](docs/cloud-session-plugins.md) - a reading of the official page, not a tested setup.
 
