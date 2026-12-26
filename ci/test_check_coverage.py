@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Tests for ci/check-coverage.py.
+
+The gate decides whether every other check is enough, so it is tested before the
+tests run in CI: a gate that silently passes is worse than no gate.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+GATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-coverage.py")
+
+MEASURES = ("statements", "branches", "functions", "lines")
+
+
+def block(covered, total):
+    return {
+        "total": total,
+        "covered": covered,
+        "skipped": 0,
+        "pct": 100.0 * covered / total if total else 100.0,
+    }
+
+
+def report(files, total):
+    document = {"total": {name: block(*total[name]) for name in MEASURES}}
+    for name, values in files.items():
+        document[name] = {m: block(*values[m]) for m in MEASURES}
+    return json.dumps(document)
+
+
+def all_at(value):
+    return {name: (value, value) for name in MEASURES}
+
+
+def run(tmp, text):
+    path = os.path.join(tmp, "coverage-summary.json")
+    if text is not None:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    return subprocess.run(
+        [sys.executable, GATE, "--report", path], capture_output=True, text=True
+    )
+
+
+class GateTest(unittest.TestCase):
+    def test_all_at_100_passes(self):
+        files = {"tools/export.mjs": all_at(10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, all_at(10)))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("PASSED", result.stdout)
+
+    def test_short_measure_names_file_and_measure(self):
+        files = {
+            "tools/export.mjs": {
+                "statements": (10, 10),
+                "branches": (4, 10),
+                "functions": (10, 10),
+                "lines": (10, 10),
+            }
+        }
+        total = {name: (10, 10) for name in MEASURES}
+        total["branches"] = (4, 10)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total))
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("branches", result.stdout)
+            self.assertIn("4 of 10", result.stdout)
+            self.assertIn("tools/export.mjs", result.stdout)
+
+    def test_every_measure_is_gated(self):
+        for measure in MEASURES:
+            with self.subTest(measure=measure):
+                with tempfile.TemporaryDirectory() as tmp:
+                    values = {name: (10, 10) for name in MEASURES}
+                    values[measure] = (9, 10)
+                    result = run(tmp, report({"a.js": values}, all_at(10)))
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn(measure, result.stdout)
+
+    def test_file_never_loaded_fails(self):
+        # c8 runs with --all, so a file no test imports is in the report at 0
+        files = {"tools/export.mjs": all_at(10), "pieces/grow/src/scenes.js": {m: (0, 5) for m in MEASURES}}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, all_at(10)))
+            self.assertEqual(1, result.returncode)
+            self.assertIn("pieces/grow/src/scenes.js", result.stdout)
+
+    def test_missing_report_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, None)
+            self.assertEqual(2, result.returncode)
+            self.assertIn("no report at", result.stderr)
+            self.assertIn("failed gate, not a pass", result.stderr)
+
+    def test_unreadable_report_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, "not json")
+            self.assertEqual(2, result.returncode)
+            self.assertIn("not a readable coverage report", result.stderr)
+
+    def test_empty_report_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, json.dumps({"total": {m: block(0, 0) for m in MEASURES}}))
+            self.assertEqual(1, result.returncode)
+            self.assertIn("holds no measured files", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

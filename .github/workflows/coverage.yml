@@ -1,0 +1,90 @@
+name: Coverage
+
+# The animate tools and the grow piece gated at 100 on statements, branches,
+# functions and lines.
+#
+# Upstream ships no tests and no CI at all, so nothing here is inherited: the
+# fork's one regression test (the audio truncation behind upstream pull request
+# #7) is the only test, and until now no workflow ran it. c8 runs with --all, so
+# a tool script no test loads appears in the report at 0 and fails the gate
+# instead of disappearing from it.
+#
+# Red from the first run on purpose. cancel-in-progress is off: a cancelled gate
+# run is a silent pass.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  coverage:
+    name: Tools and piece at 100
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The gate decides whether every other check is enough, so its own tests
+      # run before the tools' tests.
+      - name: Test the coverage gate
+        run: python3 ci/test_check_coverage.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The regression test needs ffmpeg and ffprobe; without them it prints SKIP
+      # and exits 0, which the next step refuses to accept.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Tests under coverage
+        run: |
+          set -o pipefail
+          npx --yes c8@10 \
+            --all \
+            --include 'plugins/animate/skills/animate/tools/**/*.mjs' \
+            --include 'pieces/grow/src/**/*.js' \
+            --exclude 'plugins/animate/skills/animate/tools/test/**' \
+            --reporter=json-summary --reporter=text-summary \
+            --report-dir=coverage \
+            node plugins/animate/skills/animate/tools/test/mux-audio-length.test.mjs \
+            2>&1 | tee test-output.txt
+          if grep -q '^SKIP:' test-output.txt; then
+            echo "the test skipped instead of running: ffmpeg or ffprobe is missing"
+            exit 1
+          fi
+
+      # Runs even when the tests failed: a missing or partial report is itself a
+      # failed gate, and the message says which file and which measure is short.
+      - name: Gate coverage at 100
+        if: always()
+        run: |
+          set -o pipefail
+          python3 ci/check-coverage.py --report coverage/coverage-summary.json \
+            2>&1 | tee coverage-gate.txt
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo '### Coverage'
+            echo
+            echo '```'
+            cat coverage-gate.txt 2>/dev/null || echo 'the gate did not run'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
