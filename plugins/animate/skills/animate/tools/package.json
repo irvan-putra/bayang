@@ -1,0 +1,9 @@
+{
+  "name": "bayang-animate-tools",
+  "private": true,
+  "description": "Browser tools for the animate skill: render, capture and check pieces.",
+  "type": "module",
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
