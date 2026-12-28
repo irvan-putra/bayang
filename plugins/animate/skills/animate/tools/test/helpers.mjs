@@ -87,7 +87,7 @@ const TIMELINE = ${JSON.stringify(T)};
 const W = TIMELINE.width, H = TIMELINE.height;
 function shotAtFrame(f) { const t = f / TIMELINE.fps; return TIMELINE.shots.filter((s) => t >= s.t0 && t < s.t1).pop() || TIMELINE.shots[0]; }
 function past(t, c) { return t >= c; }
-${o.anchor ? 'function anchorAt(t) { return [140, 300]; }' : ''}
+${o.anchor ? (o.anchorShapes ? 'function anchorAt(t) { return Math.round(t * 12) % 4 === 0 ? null : { x: 140, y: 300 }; }' : 'function anchorAt(t) { return [140, 300]; }') : ''}
 function renderFrame(t, canvas) {
   const c = canvas || document.getElementById('c'), g = c.getContext('2d');
   g.fillStyle = '#101010'; g.fillRect(0, 0, W, H);

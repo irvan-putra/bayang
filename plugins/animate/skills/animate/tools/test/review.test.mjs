@@ -119,3 +119,38 @@ test('review: a format F4 card is checked against the grammar', () => {
   assert.match(r.stdout, /rush: \d+ cuts one beat apart/);
   assert.match(r.stdout, /format F4: (PASS|FAIL) \(\d+\/5\)/);
 });
+
+test('review: a reference is found by bare name in references/, in a folder under it, or not at all', () => {
+  const refsDir = path.join(REPO, 'references');
+  const stills = path.join(refsDir, 'stills');
+  const hadRefs = fs.existsSync(refsDir);
+  fs.mkdirSync(stills, { recursive: true });
+  const ref = path.join(stills, 'bare.png');
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x554433:s=200x360', '-frames:v', '1', ref], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12, meta: { review: { refs: { 1: ['bare.png', 'references/stills/bare.png', 'nothing-here.png'] } } } });
+  assert.equal(tool('export.mjs', [dir]).status, 0);
+  try {
+    const r = tool('review.mjs', [dir]);
+    assert.equal(r.status, 0, r.stderr);
+    // two of the three entries resolve (the bare name through references/stills, the slashed one from the project root)
+    assert.match(r.stdout, /shot 1 \(open\): \d+ frames/);
+    assert.ok(fs.existsSync(path.join(refsDir, '_review', path.basename(dir), 'shot01-vs-ref.jpg')));
+  } finally {
+    if (!hadRefs) fs.rmSync(refsDir, { recursive: true, force: true });
+    else fs.rmSync(path.join(refsDir, '_review', path.basename(dir)), { recursive: true, force: true });
+  }
+});
+
+test('review: a WebGL piece reopens on the GPU flags and an anchor that moves between array, object and absent', () => {
+  const dir = rendered({
+    gpu: true,
+    anchor: { t0: 0, t1: 0.9, x: 140, y: 300, tolerance: 40 },
+    anchorShapes: true,
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout + r.stderr, /gpu: |WARNING: no GPU for WebGL/);
+  assert.match(r.stdout, /ANCHOR \(0-0\.9s, target 140,300 \+-40px\): \d+\/\d+ frames on the spot/);
+  assert.match(r.stdout, /frames absent/);
+});
