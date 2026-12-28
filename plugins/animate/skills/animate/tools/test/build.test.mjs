@@ -147,3 +147,14 @@ test('build: more than 12 MB of assets is built with a warning to resize them', 
   assert.match(r.stderr, /warning: \d+\.\d MB of assets/);
   assert.match(r.stderr, /resize screenshots to the size they're shown at/);
 });
+
+test('build: a piece with no piece.json builds from the default parts', () => {
+  const dir = path.join(tmp(), 'grow');
+  copy(GROW, dir);
+  fs.rmSync(path.join(dir, 'piece.json'), { force: true });
+  fs.rmSync(path.join(dir, 'index.html'), { force: true });
+  const r = build([dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /style: cut-paper/);
+  assert.match(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), /const STYLE\s*=/);
+});
