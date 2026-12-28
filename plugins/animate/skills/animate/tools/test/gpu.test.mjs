@@ -1,0 +1,41 @@
+// gpu.mjs: the launch flags, and the check that WebGL really reached a GPU.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { GPU_ARGS, gpuReport } from '../gpu.mjs';
+
+const page = (result) => ({ async evaluate() { return result; } });
+
+test('gpu: the launch flags are a list of Chromium arguments for this platform', () => {
+  assert.ok(Array.isArray(GPU_ARGS) && GPU_ARGS.length >= 3);
+  for (const a of GPU_ARGS) assert.match(a, /^--/);
+  assert.ok(GPU_ARGS.includes('--enable-gpu'));
+  const expected = process.platform === 'win32' ? '--use-angle=d3d11' : process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=vulkan';
+  assert.ok(GPU_ARGS.includes(expected));
+});
+
+test('gpu: a real renderer is reported as the GPU in use', async () => {
+  const lines = [];
+  const log = console.log;
+  console.log = (s) => lines.push(String(s));
+  try {
+    const r = await gpuReport(page({ ok: true, renderer: 'ANGLE (NVIDIA GeForce RTX 3060)' }));
+    assert.deepEqual(r, { ok: true, renderer: 'ANGLE (NVIDIA GeForce RTX 3060)' });
+  } finally { console.log = log; }
+  assert.match(lines.join('\n'), /^gpu: ANGLE \(NVIDIA/);
+});
+
+test('gpu: a software renderer is a warning that says what the fallback costs', async () => {
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (s) => warnings.push(String(s));
+  let r;
+  try {
+    r = await gpuReport(page({ ok: false, renderer: 'SwiftShader Device (Subzero)' }));
+  } finally { console.warn = warn; }
+  assert.equal(r.ok, false);
+  const text = warnings.join('\n');
+  assert.match(text, /no GPU for WebGL \(SwiftShader Device \(Subzero\)\)/);
+  assert.match(text, /correct but much slower/);
+  assert.match(text, process.platform === 'win32' ? /graphics driver/ : /software rendering in headless mode/);
+});
