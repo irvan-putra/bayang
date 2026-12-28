@@ -195,3 +195,67 @@ test('page-script: a file that cannot be loaded says so instead of failing quiet
   await assert.rejects(() => loadPageScript(page, path.join(PAGE_DIR, 'not-here.js')), /could not load .*not-here\.js into the page/);
   await browser.close();
 });
+
+test('page/textcheck.js: cut-off words, overlaps and the safe zone, with decoration and noise left out', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  const dir = tmp('bayang-textcheck-');
+  const html = `<!doctype html><meta charset="utf-8"><canvas id="c" width="270" height="480"></canvas>
+<script>
+"use strict";
+const TIMELINE = { width: 270, height: 480, fps: 12, frames: 24, safe: { top: 40, bottom: 60, right: 30 },
+  shots: [{ t0: 0, t1: 1 }, { t0: 1, t1: 2 }] };
+const BRIDGES = [{ tc: 0.5, d: 0.6 }];
+function renderFrame(t, canvas) {
+  const c = canvas || document.getElementById('c'), g = c.getContext('2d');
+  g.fillStyle = '#101010'; g.fillRect(0, 0, 270, 480);
+  g.font = '18px sans-serif'; g.fillStyle = '#fff';
+  g.fillText('inside', 20, 200);
+  g.fillText('a very long label that runs well past forty characters', 10, 240, 60);
+  g.textAlign = 'center'; g.fillText('centred', 135, 260);
+  g.textAlign = 'right'; g.fillText('right', 260, 280); g.textAlign = 'left';
+  g.fillText('off the edge', 268, 300);
+  g.fillText('a very long label that runs well past forty characters', 200, 250);
+  g.fillText('z', -20, 10);
+  g.fillText('alpha', 24, 380); g.fillText('bravo', 25, 381);
+  g.fillText('under ui', 40, 440);
+  g.fillText('   ', 30, 400);
+  g.globalAlpha = 0.01; g.fillText('invisible', 30, 420); g.globalAlpha = 1;
+  const other = document.createElement('canvas'); other.width = 100; other.height = 100;
+  other.getContext('2d').fillText('small canvas', 5, 5);
+  g.fillText('twice', 268, 360); g.fillText('twice', 268, 360);
+  g.strokeText('stroked', 150, 100);
+}
+window.renderFrame = renderFrame;
+window.TIMELINE = TIMELINE;
+</script>`;
+  fs.writeFileSync(path.join(dir, 'probe.html'), html);
+  await page.goto(pathToFileURL(path.join(dir, 'probe.html')).href);
+  await page.evaluate(() => document.fonts.ready);
+  await loadPageScript(page, path.join(PAGE_DIR, 'textcheck.js'));
+  const res = await page.evaluate(() => window.TEXTCHECK.run({ every: 1, safe: { top: 40, bottom: 60, right: 30 } }));
+  const entries = await page.coverage.stopJSCoverage();
+  await browser.close();
+  const measured = await convert(entries, [path.join(PAGE_DIR, 'textcheck.js')]);
+  record(measured);
+
+  assert.deepEqual(errors, []);
+  const kinds = (text) => res.issues.filter((i) => i.text.includes(text)).map((i) => i.kind);
+  assert.deepEqual(kinds('off the edge'), ['cut off by the frame edge']);
+  assert.deepEqual(kinds('alpha'), ['overlaps other text'], 'two different words on top of each other');
+  assert.deepEqual(kinds('under ui'), ['under the phone UI (safe zone)']);
+  assert.deepEqual(kinds('z'), [], 'a single character is decoration, not a label');
+  assert.deepEqual(kinds('invisible'), [], 'text drawn at almost no alpha is not read');
+  assert.deepEqual(kinds('small canvas'), [], 'a canvas that is not the frame is not read');
+  assert.equal(res.issues.filter((i) => i.text === 'twice').length, 1, 'the same words drawn twice at the same place are one issue');
+  assert.deepEqual(kinds('stroked'), [], 'a stroke inside the frame is fine');
+  assert.ok(res.issues.some((i) => i.kind === 'cut off by the frame edge' && i.text.endsWith('…')), 'a long label is shortened');
+  assert.ok(res.frames > 0, 'frames were sampled');
+
+  const summary = measured[path.join(PAGE_DIR, 'textcheck.js')];
+  assert.ok(summary, 'textcheck.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
