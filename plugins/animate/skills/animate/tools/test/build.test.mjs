@@ -137,3 +137,13 @@ test('build: the skill kit is where kit/<file> resolves', () => {
   const core = fs.readFileSync(path.join(SKILL, 'kit', 'core.js'), 'utf8').replace(/\s*$/, '');
   assert.ok(fs.readFileSync(path.join(dir, 'index.html'), 'utf8').includes(core.slice(0, 400)));
 });
+
+test('build: more than 12 MB of assets is built with a warning to resize them', () => {
+  const dir = srcPiece(path.join(tmp(), 'p'), { parts: { 'src/scenes.js': 'const STYLE_USE = 1;\n' }, build: ['src/head.html', 'style', 'src/scenes.js', 'src/tail.js'] });
+  fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'assets', 'huge.png'), Buffer.alloc(13 * 1024 * 1024, 7));
+  const r = build([dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /warning: \d+\.\d MB of assets/);
+  assert.match(r.stderr, /resize screenshots to the size they're shown at/);
+});
