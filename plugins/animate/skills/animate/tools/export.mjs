@@ -18,22 +18,18 @@
 //           over the score: the score at "music" dB, ducked a little more while the voice speaks, then -14 LUFS
 //
 // usage: node tools/export.mjs pieces/<name> [--from N] [--to N] [--workers 4] [--no-audio] [--no-mux] [--no-captions] [--only-audio] [--share] [--gpu] [--format F | --formats A,B] [--blur N]
-import { createRequire } from 'node:module';
-import { execSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { GPU_ARGS, gpuReport } from './gpu.mjs';
+import { loadChromium } from './browser.mjs';
+import { loadPageScript } from './page-script.mjs';
 import { captionFont } from './captions.mjs';
 
-const require = createRequire(import.meta.url);
-function loadPlaywright() {
-  try { return require('playwright'); } catch {
-    const root = execSync('npm root -g').toString().trim();
-    return require(path.join(root, 'playwright'));
-  }
-}
-const { chromium } = loadPlaywright();
+const chromium = loadChromium();
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const USAGE = 'usage: node tools/export.mjs pieces/<name> [--from N] [--to N] [--workers 4] [--no-audio] [--no-mux] [--no-captions] [--only-audio] [--share] [--gpu] [--format F | --formats A,B] [--blur N]';
 const argv = process.argv.slice(2);
@@ -69,10 +65,8 @@ let browser = await chromium.launch({ args: BASE_ARGS });
 const probe = await browser.newPage();
 await probe.goto(url);
 await probe.waitForFunction(() => window.TIMELINE);
-const meta = await probe.evaluate(() => {
-  const T = window.TIMELINE;
-  return { frames: T.frames, fps: T.fps, width: T.width || 1080, height: T.height || 1080, narration: T.narration || null, gpu: !!T.gpu, aspect: T.aspect || null };
-});
+await loadPageScript(probe, path.join(HERE, 'page', 'export.js'));
+const meta = await probe.evaluate(() => window.EXPORT.meta());
 await probe.close();
 if (meta.gpu || flag('gpu')) {
   await browser.close();
@@ -87,6 +81,7 @@ async function openPage() {
   page.on('console', (m) => { if (m.type() === 'error') console.error('console:', m.text()); });
   await page.goto(url);
   await page.waitForFunction(() => typeof window.renderFrame === 'function' && window.TIMELINE);
+  await loadPageScript(page, path.join(HERE, 'page', 'export.js'));
   return page;
 }
 
@@ -110,15 +105,7 @@ if (!onlyAudio) {
   await Promise.all(pages.map(async (page) => {
     while (queue.length) {
       const i = queue.shift();
-      const b64 = await page.evaluate(([fi, n]) => {
-        const cv = document.getElementById('c'), fps = window.TIMELINE.fps;
-        if (n <= 1) { window.renderFrame(fi / fps); return cv.toDataURL('image/png').split(',')[1]; }
-        // motion blur: n sub-frames across half the frame interval (a 180-degree shutter), averaged
-        const g = cv.getContext('2d'), acc = new Float32Array(cv.width * cv.height * 4);
-        for (let j = 0; j < n; j++) { window.renderFrame((fi + (j / n) * 0.5) / fps, cv, true); const d = g.getImageData(0, 0, cv.width, cv.height).data; for (let k = 0; k < d.length; k++) acc[k] += d[k]; }
-        const out = g.createImageData(cv.width, cv.height); for (let k = 0; k < acc.length; k++) out.data[k] = Math.round(acc[k] / n);
-        g.putImageData(out, 0, 0); return cv.toDataURL('image/png').split(',')[1];
-      }, [i, BLUR]);
+      const b64 = await page.evaluate(([fi, n]) => window.EXPORT.frameB64(fi, n), [i, BLUR]);
       fs.writeFileSync(path.join(FR, `f${String(i).padStart(4, '0')}.png`), Buffer.from(b64, 'base64'));
       if (++done % 24 === 0) console.log(`  ${done}/${to - from + 1} frames  ${((Date.now() - t0) / done).toFixed(0)}ms/frame`);
     }

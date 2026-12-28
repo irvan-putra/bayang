@@ -259,3 +259,21 @@ window.TIMELINE = TIMELINE;
   assert.ok(summary, 'textcheck.js was measured');
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
+
+test('page/export.js: the frame size the piece declares, a frame as a PNG, and the motion-blur average', async () => {
+  const { result, errors, measured } = await onPiece('export.js', async (page) => ({
+    meta: await page.evaluate(() => window.EXPORT.meta()),
+    one: await page.evaluate(() => window.EXPORT.frameB64(0, 1)),
+    blur: await page.evaluate(() => window.EXPORT.frameB64(0, 3)),
+  }));
+  assert.deepEqual(errors, []);
+  assert.equal(result.meta.frames, 24);
+  assert.equal(result.meta.width, 270);
+  assert.equal(result.meta.gpu, false);
+  assert.match(result.one, /^iVBOR/, 'a base64 PNG, without the data: prefix');
+  assert.match(result.blur, /^iVBOR/);
+  assert.notEqual(result.blur, result.one, 'three averaged sub-frames are a different image');
+  const summary = measured[path.join(PAGE_DIR, 'export.js')];
+  assert.ok(summary, 'export.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
