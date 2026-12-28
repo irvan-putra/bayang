@@ -61,3 +61,15 @@ test('beats: a file ffmpeg cannot decode is refused', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /could not decode/);
 });
+
+test('beats: a track with no beat still answers, from the middle of the range it was given', () => {
+  const dir = tmp();
+  const noise = path.join(dir, 'noise.wav');
+  const r0 = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=4:c=white:a=0.3', '-ac', '1', noise], { encoding: 'utf8' });
+  assert.equal(r0.status, 0, r0.stderr);
+  const r = tool('beats.mjs', [noise, dir, '--bpm', '90-150']);
+  assert.equal(r.status, 0, r.stderr);
+  const map = JSON.parse(fs.readFileSync(path.join(dir, 'beats.json'), 'utf8'));
+  assert.ok(map.bpm >= 90 && map.bpm <= 150, `bpm ${map.bpm}`);
+  assert.ok(map.beats.length >= 1);
+});
