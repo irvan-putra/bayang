@@ -11,8 +11,18 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+
+// playwright is looked for here first, then in the global root: a machine that ran
+// `npm i -g playwright` has it there. load is the lookup, so a test can decide
+// which of the two answers it gets.
+export function loadChromium(load = require) {
+  try { return load('playwright').chromium; } catch { return load(path.join(execSync('npm root -g').toString().trim(), 'playwright')).chromium; }
+}
+
+async function main() {
+const chromium = loadChromium();
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : d; };
 const flag = (k) => { const i = args.indexOf(k); return i >= 0 ? (args.splice(i, 1), true) : false; };
@@ -33,3 +43,6 @@ if (selector) {
 const kb = (fs.statSync(out).size / 1024).toFixed(0);
 console.log(`captured ${url}${selector ? ` [${selector}]` : ''} -> ${out} (${kb} KB, ${width}x${height} @${scale}x)`);
 await browser.close();
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
