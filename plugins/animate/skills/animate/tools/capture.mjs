@@ -7,19 +7,12 @@
 //   --hide      elements to hide first (cookie banners, chat bubbles)
 // Only for sites the user owns or has the right to show; ask before capturing anything else.
 // tools/build.mjs embeds everything in <piece>/assets/ into index.html; draw it with drawAsset(name, x, y, w, h).
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-const require = createRequire(import.meta.url);
 
-// playwright is looked for here first, then in the global root: a machine that ran
-// `npm i -g playwright` has it there. load is the lookup, so a test can decide
-// which of the two answers it gets.
-export function loadChromium(load = require) {
-  try { return load('playwright').chromium; } catch { return load(path.join(execSync('npm root -g').toString().trim(), 'playwright')).chromium; }
-}
+export { loadChromium } from './browser.mjs';
+import { loadChromium } from './browser.mjs';
 
 async function main() {
 const chromium = loadChromium();

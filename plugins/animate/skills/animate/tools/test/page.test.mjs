@@ -13,15 +13,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { TOOLS, piece, tmp } from './helpers.mjs';
 import { convert, record } from './browser-coverage.mjs';
 import { loadPageScript } from '../page-script.mjs';
+import { loadChromium } from '../browser.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const chromium = loadChromium();
 const PAGE_DIR = path.join(TOOLS, 'page');
 
 // open a fixture piece the way the tools do, load the tool's page file, and hand

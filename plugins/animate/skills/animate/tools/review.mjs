@@ -23,16 +23,15 @@
 //   references/, references/stills/ and every references/<look>/ folder
 //
 // usage: node tools/review.mjs pieces/<name> [--format 1:1]
-import { createRequire } from 'node:module';
 import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GPU_ARGS, gpuReport } from './gpu.mjs';
 import { textCheck, printTextCheck } from './textcheck.mjs';
+import { loadChromium } from './browser.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+const chromium = loadChromium();
 
 const REPO = process.cwd();   // reference images resolve from where you run the tool
 if (!process.argv[2]) { console.error('usage: node tools/review.mjs pieces/<name>'); process.exit(2); }

@@ -12,14 +12,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { GROW, REPO, SKILL, tmp } from './helpers.mjs';
 import { convert, record } from './browser-coverage.mjs';
+import { loadChromium } from '../browser.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const chromium = loadChromium();
 
 const read = (f) => fs.readFileSync(f, 'utf8');
 

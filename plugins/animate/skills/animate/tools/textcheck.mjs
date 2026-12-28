@@ -6,11 +6,10 @@
 // Deliberate crowding (a storm of chat bubbles flying past the edges) goes in piece.json:
 //   "review": { "textIgnore": [[t0, t1, "why"]] }  -> issues inside those seconds print as OK (allowed), not FAIL.
 // Frames inside morph bridges are skipped (the world is scaled through a window there on purpose).
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { loadChromium } from './browser.mjs';
 
 export async function textCheck(page, o = {}) {
   return page.evaluate(async ({ every, safe }) => {
@@ -95,8 +94,7 @@ export function printTextCheck(r, ignore = []) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const require = createRequire(import.meta.url);
-  const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+  const chromium = loadChromium();
   const args = process.argv.slice(2), ei = args.indexOf('--every'), every = ei >= 0 ? Number(args.splice(ei, 2)[1]) : 6;
   const fmtI = args.indexOf('--format'), format = fmtI >= 0 ? args.splice(fmtI, 2)[1] : null;
   if (!args[0]) { console.error('usage: node tools/textcheck.mjs <piece dir> [--every 6]'); process.exit(2); }

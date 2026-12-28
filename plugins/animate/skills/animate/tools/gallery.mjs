@@ -3,16 +3,14 @@
 //   usage: node tools/gallery.mjs <out.png> [extra styles dirs...] [--no-custom]
 // The last tile is "custom": any other look, made from the user's references (new-style.md).
 // Reads this skill's styles/*/sample.png, then any extra styles/ folders given (e.g. a project's own styles/).
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './page-script.mjs';
+import { loadChromium } from './browser.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+const chromium = loadChromium();
 const argv = process.argv.slice(2), noCustom = argv.includes('--no-custom');
 const [out, ...extra] = argv.filter((a) => a !== '--no-custom');
 if (!out) { console.error('usage: node tools/gallery.mjs <out.png> [extra styles dirs...]'); process.exit(2); }

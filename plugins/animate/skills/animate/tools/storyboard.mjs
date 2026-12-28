@@ -1,18 +1,11 @@
 // Render a piece's storyboard (TIMELINE.board, drawn by kit/board.js) to a PNG, plus optional single panels at full size
 // usage: node tools/storyboard.mjs <piece dir | index.html> [out.png] [panel numbers...]   (out defaults to <piece>/storyboard.png)
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-const require = createRequire(import.meta.url);
 
-// playwright is looked for here first, then in the global root: a machine that ran
-// `npm i -g playwright` has it there. load is the lookup, so a test can decide
-// which of the two answers it gets.
-export function loadChromium(load = require) {
-  try { return load('playwright').chromium; } catch { return load(path.join(execSync('npm root -g').toString().trim(), 'playwright')).chromium; }
-}
+export { loadChromium } from './browser.mjs';
+import { loadChromium } from './browser.mjs';
 
 async function main() {
 const chromium = loadChromium();

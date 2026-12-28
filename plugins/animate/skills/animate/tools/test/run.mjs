@@ -11,7 +11,7 @@ const mux = spawnSync(process.execPath, [path.join(HERE, 'mux-audio-length.test.
 if (mux.status !== 0) process.exitCode = mux.status ?? 1;
 
 for (const name of [
-  'beats', 'build', 'capture', 'compare', 'coverage', 'framehash', 'gallery',
+  'beats', 'browser', 'build', 'capture', 'compare', 'coverage', 'framehash', 'gallery',
   'export', 'gpu', 'grow', 'page', 'pieces', 'refs', 'review', 'still', 'storyboard',
   'textcheck', 'tile', 'voice',
 ]) {

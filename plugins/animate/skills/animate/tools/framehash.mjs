@@ -2,14 +2,12 @@
 // Hash renderFrame output for chosen frames — to prove a kit or style change left a piece pixel-identical.
 //   usage: node tools/framehash.mjs a/index.html [b/index.html] f0 f1 f2 ...
 // With two files it compares them frame by frame (exit 1 on any difference).
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadPageScript } from './page-script.mjs';
-const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+import { loadChromium } from './browser.mjs';
+const chromium = loadChromium();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = path.join(HERE, 'page');
 const args = process.argv.slice(2);

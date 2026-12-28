@@ -6,16 +6,14 @@
 //   --auto-trim  drop flat borders / letterboxing from the reference first (--crop then counts inside the trimmed picture)
 //   --crop-ours  the region of our frame to compare (in frame pixels), so both palettes describe the same kind of area
 // Prints both images' palettes (the 6 most common colours, quantised) so they can be compared as numbers.
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadPageScript } from './page-script.mjs';
+import { loadChromium } from './browser.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+const chromium = loadChromium();
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const flag = (k) => { const i = args.indexOf(k); return i >= 0 ? (args.splice(i, 1), true) : false; };
@@ -26,7 +24,8 @@ const file = src.endsWith('.html') ? src : path.join(src, 'index.html');
 const mime = /\.jpe?g$/i.test(ref) ? 'image/jpeg' : 'image/png';
 const refURL = `data:${mime};base64,` + fs.readFileSync(ref).toString('base64');   // tool-side only; never in a piece
 const browser = await chromium.launch(), page = await browser.newPage();
-page.on('pageerror', (e) => { console.error('PAGE ERROR:', e.message); process.exitCode = 1; });
+function onPageError(e) { console.error('PAGE ERROR:', e.message); process.exitCode = 1; }
+page.on('pageerror', onPageError);
 await page.goto(pathToFileURL(path.resolve(file)).href + '?export=1');
 await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
 await page.evaluate(() => document.fonts.ready);

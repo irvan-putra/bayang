@@ -2,15 +2,16 @@
 // Render one frame of a piece to a PNG (a style's sample.png, a frame to compare against a reference),
 // or several side by side (the look check's 2-4 style frames): seconds = '2.25,9.75,16.5'.
 //   usage: node tools/still.mjs <piece dir | index.html> <seconds[,seconds...]> <out.png> [--scale 0.5] [--format 1:1]
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright-core'); } catch { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } } })();
 import { startCoverage, writeCoverage } from './coverage.mjs';
 import { loadPageScript } from './page-script.mjs';
+import { loadChromium } from './browser.mjs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const chromium = loadChromium(require, ['playwright-core', 'playwright']);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
