@@ -122,6 +122,34 @@ test('page/gallery.js: samples and the open slot are laid out together', async (
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
 
+test('page/refs.js: the picture is trimmed out of its border and its palette read', async () => {
+  const { result, errors, measured } = await onPiece('refs.js', async (page) => {
+    const url = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 200;
+      c.height = 160;
+      const g = c.getContext('2d');
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 200, 160);
+      g.fillStyle = '#ff3300';
+      g.fillRect(20, 20, 160, 120);
+      g.fillStyle = '#00ccff';
+      g.fillRect(60, 50, 30, 30);
+      return c.toDataURL('image/png');
+    });
+    return { one: await page.evaluate((u) => window.REFS.measure({ url: u, top: 3, points: [[5, 5], [100, 80]], accent: true }), url) };
+  });
+  assert.deepEqual(errors, []);
+  assert.equal(result.one.W, 200);
+  assert.deepEqual(result.one.box, [20, 20, 160, 120]);
+  assert.ok(result.one.pal.length <= 3 && result.one.pal.length > 0);
+  assert.equal(result.one.pts.length, 2);
+  assert.ok(result.one.acc && result.one.acc.fams.length >= 1, 'the bright patch is an accent family');
+  const summary = measured[path.join(PAGE_DIR, 'refs.js')];
+  assert.ok(summary, 'refs.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
 test('page-script: a page with no file origin gets the file inlined instead', async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
