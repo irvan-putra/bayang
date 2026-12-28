@@ -72,6 +72,7 @@ export function page(o = {}) {
   T.cuts = [mid];
   T.cues = { montage: [mid / 2, mid + mid / 2] };
   if (o.format) T.format = o.format;
+  if (o.gpu) T.gpu = true;
   if (o.acts) T.acts = o.acts;
   if (o.narration) T.narration = o.narration;
   if (o.anchor) T.anchor = o.anchor;
