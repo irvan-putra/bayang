@@ -158,3 +158,47 @@ test('build: a piece with no piece.json builds from the default parts', () => {
   assert.match(r.stdout, /style: cut-paper/);
   assert.match(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), /const STYLE\s*=/);
 });
+
+test('build: only the image extensions in assets/ are embedded, and a build list wins over a scenes list', () => {
+  const dir = srcPiece(path.join(tmp(), 'p'), { parts: { 'src/scenes.js': 'const STYLE_USE = 1;\n' } });
+  fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'assets', 'shot.PNG'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fs.writeFileSync(path.join(dir, 'assets', 'logo.svg'), '<svg/>');
+  fs.writeFileSync(path.join(dir, 'assets', 'README'), 'no extension');
+  fs.writeFileSync(path.join(dir, 'piece.json'), JSON.stringify({
+    style: 'cut-paper',
+    build: ['src/head.html', 'style', 'src/scenes.js', 'src/tail.js'],
+    scenes: ['src/nowhere.js'],
+  }));
+  const r = build([dir]);
+  assert.equal(r.status, 0, r.stderr);
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  assert.match(html, /shot\.PNG/);
+  assert.match(html, /logo\.svg/);
+  assert.doesNotMatch(html, /README/);
+  assert.match(r.stdout, /2 asset\(s\)/);
+});
+
+test('build: a head without "use strict" gets the generated parts after the script tag', () => {
+  const dir = path.join(tmp(), 'p');
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'head.html'), '<script>\n');
+  fs.writeFileSync(path.join(dir, 'src', 'tail.js'), '\nconst STYLE = {};\n</script>\n');
+  fs.writeFileSync(path.join(dir, 'beats.json'), JSON.stringify({ bpm: 100 }));
+  fs.writeFileSync(path.join(dir, 'piece.json'), JSON.stringify({ build: ['src/head.html', 'src/tail.js'] }));
+  const r = build([dir]);
+  assert.equal(r.status, 0, r.stderr);
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  assert.match(html, /<script>\n\/\/ ---- beats\.json/);
+});
+
+test('build: a styles/<name>/<file> the piece ships itself is taken from the piece', () => {
+  const dir = srcPiece(path.join(tmp(), 'p'), { style: 'mine' });
+  fs.mkdirSync(path.join(dir, 'styles', 'mine'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'styles', 'mine', 'kit.js'), 'const STYLE = { own: true };\n');
+  fs.writeFileSync(path.join(dir, 'styles', 'mine', 'own.js'), 'const OURS = "the piece own copy";\n');
+  fs.writeFileSync(path.join(dir, 'piece.json'), JSON.stringify({ style: 'mine', build: ['src/head.html', 'style', 'styles/mine/own.js', 'src/tail.js'] }));
+  const r = build([dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), /the piece own copy/);
+});
