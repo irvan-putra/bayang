@@ -195,3 +195,77 @@ test('export: the caption font is the one the platform has', () => {
   assert.equal(captionFont('linux'), 'DejaVu Sans Mono');
   assert.equal(captionFont(), captionFont(process.platform));
 });
+
+// a stand-in ffmpeg on PATH: it counts its calls and fails from the one after `ok`,
+// so each failure path can be reached without breaking the ones before it
+const fakeFfmpeg = (ok) => {
+  const dir = tmp('fake-ffmpeg-');
+  fs.writeFileSync(path.join(dir, 'ffmpeg'), `#!/bin/sh
+C="${dir}/count"
+n=0; [ -f "$C" ] && read n < "$C"
+n=$((n+1)); echo $n > "$C"
+[ "$n" -gt ${ok} ] && exit 1
+for a in "$@"; do last="$a"; done
+case "$last" in *.mp4|*.wav|*.m4a) : > "$last";; esac
+exit 0
+`, { mode: 0o755 });
+  return { PATH: dir + ':' + process.env.PATH };
+};
+
+test('export: ffmpeg failing stops the run', () => {
+  const dir = smallPiece();
+  const r = tool('export.mjs', [dir], { env: fakeFfmpeg(0) });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /ffmpeg failed/);
+});
+
+test('export: a music mix that fails stops the run', () => {
+  const dir = smallPiece({ stems: true });
+  fs.mkdirSync(path.join(dir, 'audio'), { recursive: true });
+  wav(path.join(dir, 'audio', 'track.wav'), 2);
+  fs.writeFileSync(path.join(dir, 'piece.json'), JSON.stringify({ music: { file: 'audio/track.wav' } }));
+  const r = tool('export.mjs', [dir], { env: fakeFfmpeg(0) });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /music mix failed/);
+});
+
+test('export: a voice mix that fails stops the run', () => {
+  const dir = smallPiece();
+  fs.mkdirSync(path.join(dir, 'voice'), { recursive: true });
+  wav(path.join(dir, 'voice', 'voice.wav'), 1);
+  fs.writeFileSync(path.join(dir, 'piece.json'), JSON.stringify({ voice: { file: 'voice/voice.wav' } }));
+  const r = tool('export.mjs', [dir], { env: fakeFfmpeg(0) });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /voice mix failed/);
+});
+
+test('export: the caption burn failing stops the run', () => {
+  const dir = smallPiece({ narration: [{ t: 0.5, text: 'a line' }] });
+  const r = tool('export.mjs', [dir], { env: fakeFfmpeg(1) });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /caption burn failed/);
+});
+
+test('export: the remux failing stops the run', () => {
+  const dir = smallPiece();
+  fs.mkdirSync(path.join(dir, 'renders'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'renders', 'final.mp4'), 'an existing master');
+  const r = tool('export.mjs', [dir, '--only-audio'], { env: fakeFfmpeg(0) });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /remux failed/);
+});
+
+test('export: the share encode failing stops the run', () => {
+  const dir = smallPiece();
+  const r = tool('export.mjs', [dir, '--share'], { env: fakeFfmpeg(1) });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /share encode failed/);
+});
+
+test('export: a long piece reports its pace and shares the queue between workers', () => {
+  const dir = piece(path.join(tmp(), 'p'), { frames: 30, fps: 12 });
+  const r = tool('export.mjs', [dir, '--no-audio', '--no-mux', '--workers', '2']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(frames(dir).length, 30);
+  assert.match(r.stdout, /24\/30 frames/);
+});
