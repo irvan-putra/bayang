@@ -73,3 +73,29 @@ test('beats: a track with no beat still answers, from the middle of the range it
   assert.ok(map.bpm >= 90 && map.bpm <= 150, `bpm ${map.bpm}`);
   assert.ok(map.beats.length >= 1);
 });
+
+test('beats: a range with no peak in it still answers from its middle', () => {
+  const dir = tmp();
+  const track = clicks(path.join(dir, 'clicks.wav'), 6);
+  const r = tool('beats.mjs', [track, dir, '--bpm', '200-260']);
+  assert.equal(r.status, 0, r.stderr);
+  const map = JSON.parse(fs.readFileSync(path.join(dir, 'beats.json'), 'utf8'));
+  assert.ok(map.bpm >= 200 && map.bpm <= 260, `bpm ${map.bpm}`);
+});
+
+test('beats: a long track truncates the hit list', () => {
+  const dir = tmp();
+  const track = path.join(dir, 'long.wav');
+  // 10s of clicks at 120 BPM with the middle 2s silent: 20 beats, and a drop the tool should name
+  const r0 = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi',
+    '-i', `aevalsrc='if(between(t\,4\,6)\,0\,if(lt(mod(t\,0.5)\,0.03)\,0.9*sin(2*PI*1000*t)\,0))':s=22050:d=10`,
+    '-ac', '1', track], { encoding: 'utf8' });
+  assert.equal(r0.status, 0, r0.stderr);
+  const r = tool('beats.mjs', [track, dir]);
+  assert.equal(r.status, 0, r.stderr);
+  const map = JSON.parse(fs.readFileSync(path.join(dir, 'beats.json'), 'utf8'));
+  assert.ok(map.hits.length > 12, `hits ${map.hits.length}`);
+  assert.match(r.stdout, /hits \(the strongest onsets\): .*…/);
+  // the drop line is printed whether or not the track has one
+  assert.match(r.stdout, /drops: (none|\d+(\.\d)?-\d+(\.\d)?s)/);
+});
