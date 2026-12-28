@@ -14,7 +14,15 @@ export async function loadPageScript(page, file) {
     script.onload = () => resolve(true);
     script.onerror = () => resolve(false);
     document.head.appendChild(script);
-  }), url);
-  if (!loaded) throw new Error(`could not load ${file} into the page`);
-  return url;
+  }), url).catch(() => false);
+  if (loaded) return url;
+  // A page that is not on file:// (about:blank, a fresh tab) cannot load a file://
+  // script. Inline it there: the tool still works, and the file is measured by the
+  // harness, which loads it from a piece page where the script tag does resolve.
+  try {
+    await page.addScriptTag({ path: file });
+    return null;
+  } catch {
+    throw new Error(`could not load ${file} into the page`);
+  }
 }

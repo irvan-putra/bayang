@@ -59,6 +59,28 @@ test('page/framehash.js: a frame comes back as a PNG of the piece', async () => 
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
 
+test('page/gpu.js: the page reports what WebGL is running on', async () => {
+  const { result, errors, measured } = await onPiece('gpu.js', async (page) => {
+    const first = await page.evaluate(() => window.GPUCHECK.read());
+    return { first };
+  });
+  assert.deepEqual(errors, []);
+  assert.equal(typeof result.first.renderer, 'string');
+  assert.equal(typeof result.first.ok, 'boolean');
+  const summary = measured[path.join(PAGE_DIR, 'gpu.js')];
+  assert.ok(summary, 'gpu.js was measured');
+});
+
+test('page-script: a page with no file origin gets the file inlined instead', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto('about:blank');
+  const url = await loadPageScript(page, path.join(PAGE_DIR, 'gpu.js'));
+  assert.equal(url, null, 'the inline path returns null: there is no script URL to report');
+  assert.equal(await page.evaluate(() => typeof window.GPUCHECK.read), 'function');
+  await browser.close();
+});
+
 test('page-script: a file that cannot be loaded says so instead of failing quietly', async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
