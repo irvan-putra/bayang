@@ -75,6 +75,7 @@ jobs:
             --all \
             --include 'plugins/animate/skills/animate/tools/**/*.mjs' \
             --include 'pieces/grow/src/**/*.js' \
+            --include 'plugins/animate/skills/animate/tools/page/**/*.js' \
             --exclude 'plugins/animate/skills/animate/tools/test/**' \
             --reporter=json-summary --reporter=text-summary \
             --report-dir=coverage \

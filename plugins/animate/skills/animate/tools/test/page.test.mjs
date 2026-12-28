@@ -1,0 +1,68 @@
+// The tools' page-side files, measured where they run.
+//
+// A tool's work that happens in the page - drawing a frame, reading the GPU,
+// composing a still - lives in tools/page/<tool>.js and is loaded with
+// page.addScriptTag(). That is what makes it measurable: a page.evaluate body has
+// no URL, so no coverage tool can attribute it to the file that shipped it, while
+// a script the page loads keeps its own name in the report.
+//
+// Each test here loads the page the way its tool does, calls the file's entry
+// points with the arguments the tool passes, and records what the browser
+// measured. The gate reads that record (ci/check-coverage.py).
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+import { TOOLS, piece, tmp } from './helpers.mjs';
+import { convert, record } from './browser-coverage.mjs';
+import { loadPageScript } from '../page-script.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const PAGE_DIR = path.join(TOOLS, 'page');
+
+// open a fixture piece the way the tools do, load the tool's page file, and hand
+// back everything the browser measured for it
+async function onPiece(pageFile, run, options = {}) {
+  const dir = piece(path.join(tmp('bayang-page-'), 'p'), options.piece || {});
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await page.goto(pathToFileURL(path.join(dir, 'index.html')).href + '?export=1');
+  await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
+  await page.evaluate(() => document.fonts.ready);
+  await loadPageScript(page, path.join(PAGE_DIR, pageFile));
+  const result = await run(page);
+  const entries = await page.coverage.stopJSCoverage();
+  await browser.close();
+  const measured = await convert(entries, [path.join(PAGE_DIR, pageFile)]);
+  record(measured);
+  return { result, errors, measured };
+}
+
+test('page/framehash.js: a frame comes back as a PNG of the piece', async () => {
+  const { result, errors, measured } = await onPiece('framehash.js', async (page) => {
+    const one = await page.evaluate(() => window.FRAMEHASH.frame(0));
+    const other = await page.evaluate(() => window.FRAMEHASH.frame(12));
+    return { one, other };
+  });
+  assert.deepEqual(errors, []);
+  assert.match(result.one, /^data:image\/png;base64,/);
+  assert.notEqual(result.one, result.other, 'a different frame draws something else');
+  const summary = measured[path.join(PAGE_DIR, 'framehash.js')];
+  assert.ok(summary, 'framehash.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
+test('page-script: a file that cannot be loaded says so instead of failing quietly', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto('about:blank');
+  await assert.rejects(() => loadPageScript(page, path.join(PAGE_DIR, 'not-here.js')), /could not load .*not-here\.js into the page/);
+  await browser.close();
+});

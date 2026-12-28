@@ -16,9 +16,9 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { GROW, REPO, SKILL, tmp } from './helpers.mjs';
+import { convert, record } from './browser-coverage.mjs';
 
 const require = createRequire(import.meta.url);
-const v8toIstanbul = require('v8-to-istanbul');
 const { chromium } = require('playwright');
 
 const read = (f) => fs.readFileSync(f, 'utf8');
@@ -43,21 +43,6 @@ export function harnessPage(dir, { style = 'cut-paper', every = 2 } = {}) {
   return { file, every };
 }
 
-// istanbul's per-file coverage ({ s, f, b, statementMap, ... }) as the summary shape c8 writes
-const summaryOf = (coverage) => {
-  const count = (counts) => ({ covered: counts.filter((n) => n > 0).length, total: counts.length });
-  const statements = count(Object.values(coverage.s));
-  const functions = count(Object.values(coverage.f));
-  const branches = count(Object.values(coverage.b).flat());
-  const pct = (c) => (c.total ? Math.round((c.covered / c.total) * 10000) / 100 : 100);
-  return {
-    statements: { ...statements, pct: pct(statements) },
-    branches: { ...branches, pct: pct(branches) },
-    functions: { ...functions, pct: pct(functions) },
-    lines: { ...statements, pct: pct(statements) },
-  };
-};
-
 // render the piece in the harness and return the istanbul summary per measured file
 export async function measurePiece({ every = 2, dir = tmp('bayang-harness-') } = {}) {
   const { file } = harnessPage(dir, { every });
@@ -74,22 +59,17 @@ export async function measurePiece({ every = 2, dir = tmp('bayang-harness-') } =
   }, every);
   const entries = await page.coverage.stopJSCoverage();
   await browser.close();
-  const measured = {};
-  for (const entry of entries) {
-    if (!entry.url.startsWith('file://')) continue;
-    const source = fileURLToPath(entry.url.split('?')[0]);
-    if (!source.startsWith(path.join(GROW, 'src') + path.sep)) continue;
-    const converter = v8toIstanbul(source, 0, { source: read(source) });
-    await converter.load();
-    converter.applyCoverage(entry.functions);   // v8-to-istanbul takes the function blocks, not the script
-    const istanbul = converter.toIstanbul();
-    for (const [name, coverage] of Object.entries(istanbul)) measured[name] = summaryOf(coverage);
-  }
+  const measured = await convert(entries, [path.join(GROW, 'src')]);
   return { measured, errors, frames };
 }
 
+// one run of the harness, shared by the two tests: rendering the piece twice would
+// double the slowest test in the suite for nothing
+let run = null;
+const measureOnce = () => (run = run || measurePiece({ every: 2 }));
+
 test('grow: the piece\'s source runs in a browser and each file is measured under its own name', async () => {
-  const { measured, errors, frames } = await measurePiece({ every: 2 });
+  const { measured, errors, frames } = await measureOnce();
   assert.deepEqual(errors, [], 'the harness page raises no errors');
   assert.equal(frames, 384);
   // scenes.js is the one on its own <script src>; bridges.js and score.js run inside the
@@ -103,10 +83,8 @@ test('grow: the piece\'s source runs in a browser and each file is measured unde
 });
 
 test('grow: the browser report is written where the gate reads it', async () => {
-  const { measured } = await measurePiece({ every: 4 });
-  const out = path.join(REPO, 'coverage', 'coverage-browser.json');
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, JSON.stringify(measured, null, 1));
+  const { measured } = await measureOnce();
+  const out = record(measured);
   const written = JSON.parse(fs.readFileSync(out, 'utf8'));
   const scenes = Object.entries(written).find(([name]) => name.endsWith('scenes.js'));
   assert.ok(scenes, 'scenes.js is in the report');
