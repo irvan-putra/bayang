@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { isPng, piece, pngSize, tmp, tool } from './helpers.mjs';
+import { loadChromium } from '../storyboard.mjs';
 
 test('storyboard: no piece is a usage error', () => {
   const r = tool('storyboard.mjs', []);
@@ -34,4 +35,20 @@ test('storyboard: panel numbers write one full-size PNG each, and --format reach
     assert.deepEqual(pngSize(p), { width: 270, height: 480 });
   }
   assert.match(r.stdout, /panel .*-p1\.png/);
+});
+
+test('storyboard: the local module is preferred, and the global one is the fallback', () => {
+  const local = loadChromium((spec) => {
+    if (spec !== 'playwright') throw new Error('unexpected lookup ' + spec);
+    return { chromium: 'the local one' };
+  });
+  assert.equal(local, 'the local one');
+  const asked = [];
+  const global = loadChromium((spec) => {
+    asked.push(spec);
+    if (spec === 'playwright') throw new Error('Cannot find module');
+    return { chromium: 'the global one' };
+  });
+  assert.equal(global, 'the global one');
+  assert.equal(asked.length, 2);
 });
