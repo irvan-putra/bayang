@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { has, piece, tmp, tool, wav } from './helpers.mjs';
+import { captionFont } from '../captions.mjs';
 
 const frames = (dir) => (fs.existsSync(path.join(dir, 'frames')) ? fs.readdirSync(path.join(dir, 'frames')).sort() : []);
 
@@ -186,4 +187,11 @@ test('export: a WebGL piece relaunches on the GPU flags and reports the renderer
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout + r.stderr, /gpu: |WARNING: no GPU for WebGL/);
   assert.equal(frames(dir).length, 1);
+});
+
+test('export: the caption font is the one the platform has', () => {
+  assert.equal(captionFont('win32'), 'Consolas');
+  assert.equal(captionFont('darwin'), 'Menlo');
+  assert.equal(captionFont('linux'), 'DejaVu Sans Mono');
+  assert.equal(captionFont(), captionFont(process.platform));
 });
