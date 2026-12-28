@@ -40,3 +40,12 @@ test('compare: --auto-trim, --crop, --crop-ours and --no-grid all take effect', 
   assert.ok(isPng(out));
   assert.match(r.stdout, /palette ours:.*rgb\(/);
 });
+
+test('compare: a page error is printed and the exit code says so', () => {
+  const dir = piece(path.join(tmp(), 'p'), { broken: true });
+  const out = path.join(tmp(), 'cmp.png');
+  const r = tool('compare.mjs', [reference(), dir, '0.5', out]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /PAGE ERROR: the frame that cannot draw/);
+  assert.ok(isPng(out), 'the comparison is still written');
+});

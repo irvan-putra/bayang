@@ -150,6 +150,35 @@ test('page/refs.js: the picture is trimmed out of its border and its palette rea
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
 
+test('page/compare.js: the reference and our frame side by side, with both palettes', async () => {
+  const { result, errors, measured } = await onPiece('compare.js', async (page) => {
+    const refURL = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 200;
+      c.height = 160;
+      const g = c.getContext('2d');
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 200, 160);
+      g.fillStyle = '#cc4422';
+      g.fillRect(20, 20, 160, 120);
+      return c.toDataURL('image/png');
+    });
+    return {
+      plain: await page.evaluate((u) => window.COMPARE.build({ refURL: u, t: 0.5, crop: null, grid: true, trim: false, cropOurs: null }), refURL),
+      trimmed: await page.evaluate((u) => window.COMPARE.build({ refURL: u, t: 1, crop: '0,0,80,60', grid: false, trim: true, cropOurs: '0,0,135,240' }), refURL),
+    };
+  });
+  assert.deepEqual(errors, []);
+  assert.match(result.plain.png, /^[A-Za-z0-9+/=]+$/);
+  assert.equal(result.plain.ref.length, 2);
+  assert.match(result.plain.ref[0], /^rgb\(\d+,\d+,\d+\) \d+\.\d%$/);
+  assert.ok(result.plain.ours.length >= 1);
+  assert.notEqual(result.plain.png, result.trimmed.png);
+  const summary = measured[path.join(PAGE_DIR, 'compare.js')];
+  assert.ok(summary, 'compare.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
 test('page-script: a page with no file origin gets the file inlined instead', async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
