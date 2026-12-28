@@ -4,9 +4,18 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
-const { chromium } = (() => { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } })();
+
+// playwright is looked for here first, then in the global root: a machine that ran
+// `npm i -g playwright` has it there. load is the lookup, so a test can decide
+// which of the two answers it gets.
+export function loadChromium(load = require) {
+  try { return load('playwright').chromium; } catch { return load(path.join(execSync('npm root -g').toString().trim(), 'playwright')).chromium; }
+}
+
+async function main() {
+const chromium = loadChromium();
 const args = process.argv.slice(2), fmtI = args.indexOf('--format'), format = fmtI >= 0 ? args.splice(fmtI, 2)[1] : null, src = args.shift();
 if (!src) { console.error('usage: node tools/storyboard.mjs <piece dir | index.html> [out.png] [panel numbers...]'); process.exit(2); }
 const file = src.endsWith('.html') ? src : path.join(src, 'index.html');
@@ -26,3 +35,6 @@ for (const n of panels) {
   const p = out.replace(/\.png$/, `-p${n}.png`); fs.writeFileSync(p, Buffer.from(u.split(',')[1], 'base64')); console.log('panel', p);
 }
 await browser.close();
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
