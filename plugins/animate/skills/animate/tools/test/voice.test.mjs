@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { has, tmp, tool, wav } from './helpers.mjs';
+import { alignLine, scratchVoice, transcribe } from '../voice.mjs';
 
 function voicePiece(dir, lines = [{ id: 'open', text: 'A tiny seed wakes up.', after: 0.2 }, { id: 'close', text: 'And it grows.' }]) {
   fs.mkdirSync(path.join(dir, 'voice'), { recursive: true });
@@ -63,4 +64,49 @@ test('voice: a line named without a file falls back to <id>.wav', () => {
   assert.equal(voice.lines[0].id, 'only');
   assert.equal(voice.lead, 0.8);
   assert.equal(voice.tail, 1.5);
+});
+
+test('voice: the scratch voice uses the OS it is told to, not the one running it', () => {
+  const calls = [];
+  const run = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: 0 }; };
+  assert.equal(scratchVoice('hello', '/tmp/x.wav', { platform: 'win32', rate: 2, run }), true);
+  assert.equal(calls[0].cmd, 'powershell');
+  assert.match(calls[0].args.join(' '), /\$s\.Rate = 2/);
+  assert.equal(calls[0].opts.env.VO_TEXT, 'hello');
+  assert.equal(calls[0].opts.env.VO_OUT, '/tmp/x.wav');
+  assert.equal(scratchVoice('hi', '/tmp/y.wav', { platform: 'darwin', run }), true);
+  assert.deepEqual(calls[1].args, ['-o', '/tmp/y.wav', '--data-format=LEI16@22050', 'hi']);
+  assert.equal(scratchVoice('hi', '/tmp/z.wav', { platform: 'linux', run }), true);
+  assert.deepEqual(calls[2].args, ['-w', '/tmp/z.wav', 'hi']);
+  assert.equal(scratchVoice('hi', '/tmp/z.wav', { platform: 'linux', run: () => ({ status: 1 }) }), false);
+});
+
+test('voice: the recogniser is a parameter too, and both of its answers are handled', () => {
+  const heard = [{ w: 'a', t0: 0.1, t1: 0.3 }];
+  assert.deepEqual(transcribe('/tmp/v.wav', { run: () => ({ status: 0, stdout: Buffer.from('noise\n' + JSON.stringify(heard) + '\n') }) }), heard);
+  assert.equal(transcribe('/tmp/v.wav', { run: () => ({ status: 1 }) }), null);
+  assert.equal(transcribe('/tmp/v.wav', { run: () => ({ status: 0, stdout: Buffer.from('not json') }) }), null);
+  const seen = [];
+  transcribe('/tmp/v.wav', { platform: 'win32', model: 'tiny.en', run: (cmd, args) => { seen.push([cmd, args]); return { status: 1 }; } });
+  assert.equal(seen[0][0], 'python');
+  assert.ok(seen[0][1].includes('tiny.en'));
+  const seen2 = [];
+  transcribe('/tmp/v.wav', { platform: 'linux', run: (cmd) => { seen2.push(cmd); return { status: 1 }; } });
+  assert.equal(seen2[0], 'python3');
+});
+
+test('voice: a line is timed from what was heard, and the words it missed are filled between their neighbours', () => {
+  const heard = [
+    { w: 'a', t0: 0.1, t1: 0.2 }, { w: 'tiny', t0: 0.25, t1: 0.5 },
+    { w: 'wakes', t0: 1.2, t1: 1.4 }, { w: 'up', t0: 1.45, t1: 1.6 },
+  ];
+  const r = alignLine({ text: 'A tiny seed wakes up', t0: 0, t1: 2 }, heard);
+  assert.equal(r.matched, 4);
+  assert.deepEqual(r.words.map((w) => w.w), ['A', 'tiny', 'seed', 'wakes', 'up']);
+  assert.deepEqual([r.words[0].t0, r.words[0].t1], [0.1, 0.2]);
+  assert.ok(!('est' in r.words[0]), 'a heard word carries no estimate flag');
+  assert.ok(r.words[2].t0 >= 0.5 && r.words[2].t1 <= 1.2, 'the missed word sits between its neighbours');
+  const none = alignLine({ text: 'One two', t0: 0, t1: 1 }, null);
+  assert.equal(none.matched, 0);
+  assert.ok(none.words.every((w) => w.est === true));
 });
