@@ -94,10 +94,14 @@ function renderFrame(t, canvas) {
   g.fillStyle = '#f0b27c'; g.fillRect(20 + Math.round((t * 40) % 60), 40, 60, 60);
   g.fillStyle = '#efe5cf'; g.font = '18px sans-serif';
   g.fillText('frame ' + Math.round(t * TIMELINE.fps), 24, 220);
+
+  ${o.consoleNoise ? "console.log('drawing ' + Math.round(t * TIMELINE.fps));" : ''}
   ${o.offFrameText ? "g.fillText('off the edge', W - 4, 260);" : ''}
   ${o.overlapText ? "g.fillText('same words', 24, 300); g.fillText('same words', 26, 301);" : ''}
 }
 window.renderFrame = renderFrame;
+${o.fontsOk ? 'window.FONTS_OK = true;' : ''}
+${o.broken ? "setTimeout(() => { throw new Error('the frame that cannot draw'); }, 0);" : ''}
 window.TIMELINE = TIMELINE;
 window.shotAtFrame = shotAtFrame;
 window.past = past;

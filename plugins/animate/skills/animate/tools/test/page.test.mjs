@@ -85,6 +85,22 @@ test('page/still.js: one frame, and several side by side at a scale', async () =
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
 
+test('page/tile.js: the grid comes back with timings and a determinism verdict', async () => {
+  const { result, errors, measured } = await onPiece('tile.js', async (page) => {
+    const two = await page.evaluate(() => window.TILE.grid([0, 6]));
+    const eight = await page.evaluate(() => window.TILE.grid([0, 2, 4, 6, 8, 10, 12, 14]));
+    return { two, eight };
+  });
+  assert.deepEqual(errors, []);
+  assert.match(result.two.png, /^[A-Za-z0-9+/=]+$/);
+  assert.equal(result.two.ms.length, 2);
+  assert.equal(result.two.det, true, 'the fixture renders the same twice');
+  assert.equal(result.eight.ms.length, 8);
+  const summary = measured[path.join(PAGE_DIR, 'tile.js')];
+  assert.ok(summary, 'tile.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
 test('page-script: a page with no file origin gets the file inlined instead', async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
