@@ -91,6 +91,26 @@ class GateTest(unittest.TestCase):
             self.assertEqual(1, result.returncode)
             self.assertIn("pieces/grow/src/scenes.js", result.stdout)
 
+    def test_a_file_measured_in_a_browser_is_not_a_false_zero(self):
+        # the piece's source runs in a page, where node's coverage sees nothing;
+        # tools/test/pieces.test.mjs writes what the browser measured beside the report
+        files = {"tools/export.mjs": all_at(10), "pieces/grow/src/scenes.js": {m: (0, 5) for m in MEASURES}}
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "coverage-browser.json"), "w", encoding="utf-8") as handle:
+                json.dump({"pieces/grow/src/scenes.js": {m: block(5, 5) for m in MEASURES}}, handle)
+            result = run(tmp, report(files, all_at(10)))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("measured in a browser: pieces/grow/src/scenes.js", result.stdout)
+
+    def test_a_browser_figure_that_is_short_still_fails(self):
+        files = {"tools/export.mjs": all_at(10), "pieces/grow/src/scenes.js": {m: (0, 5) for m in MEASURES}}
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "coverage-browser.json"), "w", encoding="utf-8") as handle:
+                json.dump({"pieces/grow/src/scenes.js": {m: block(4, 5) for m in MEASURES}}, handle)
+            result = run(tmp, report(files, all_at(10)))
+            self.assertEqual(1, result.returncode)
+            self.assertIn("statements  4 of 5   pieces/grow/src/scenes.js", result.stdout)
+
     def test_missing_report_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = run(tmp, None)

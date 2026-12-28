@@ -20,6 +20,10 @@ import sys
 MEASURES = ("statements", "branches", "functions", "lines")
 
 DEFAULT_REPORT = os.path.join("coverage", "coverage-summary.json")
+# The piece's own source runs in a browser, where node's coverage cannot see it.
+# tools/test/pieces.test.mjs measures it there and writes this file; when it is
+# present its figures replace the node ones for the files it names.
+BROWSER_REPORT = "coverage-browser.json"
 
 
 def load(path):
@@ -44,6 +48,42 @@ def load(path):
         for measure in MEASURES
     }
     return entries, totals
+
+
+def merge_browser(entries, totals, path=None):
+    """Take the browser figures for the files it measured; recompute the totals.
+
+    A file the browser ran is measured in the page, not in node: the node report
+    has it at 0 (c8 runs with --all), which is a false zero rather than a fact
+    about the tests. The browser's own numbers are the whole truth for that file,
+    so they replace the entry instead of being added to it.
+    """
+    if path is None:
+        path = BROWSER_REPORT
+    if not os.path.exists(path):
+        return entries, totals, []
+    with open(path, encoding="utf-8") as handle:
+        browser = json.load(handle)
+    replaced = []
+    for name, summary in browser.items():
+        if name == "total":
+            continue
+        entries[name] = {
+            measure: (
+                int(summary.get(measure, {}).get("covered", 0)),
+                int(summary.get(measure, {}).get("total", 0)),
+            )
+            for measure in MEASURES
+        }
+        replaced.append(name)
+    totals = {
+        measure: (
+            sum(entry[measure][0] for entry in entries.values()),
+            sum(entry[measure][1] for entry in entries.values()),
+        )
+        for measure in MEASURES
+    }
+    return entries, totals, sorted(replaced)
 
 
 def percent(covered, total):
@@ -80,6 +120,10 @@ def gate(report_path, max_short):
         )
         return 1
 
+    entries, totals, from_browser = merge_browser(
+        entries, totals, os.path.join(os.path.dirname(report_path), BROWSER_REPORT)
+    )
+
     short = []
     for name in sorted(entries):
         for measure in MEASURES:
@@ -89,6 +133,8 @@ def gate(report_path, max_short):
 
     print("coverage gate: every measure at 100\n")
     print("measured files (%d)" % len(entries))
+    for name in from_browser:
+        print("  measured in a browser: %s" % name)
     for measure in MEASURES:
         covered, total = totals.get(measure, (0, 0))
         print(
