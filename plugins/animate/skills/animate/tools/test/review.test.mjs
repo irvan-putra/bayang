@@ -1,10 +1,11 @@
 // review.mjs: the review pass over a finished render.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { piece, tmp, tool } from './helpers.mjs';
+import { REPO, piece, tmp, tool } from './helpers.mjs';
 
 // a rendered piece to review: export writes the frames, the audio and the mp4
 const rendered = (o = {}) => {
@@ -84,4 +85,37 @@ test('review: --format 1:1 reviews that format in its own folder', () => {
   assert.equal(v.status, 0, v.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'review-270x480', 'shot01-sheet.jpg')));
   assert.match(v.stdout, /video: 270x480/);
+});
+
+test('review: a shot with a reference gets its side-by-side, kept out of the piece', () => {
+  const ref = path.join(tmp(), 'reference.png');
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x334455:s=200x360', '-frames:v', '1', ref], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const refsDir = path.join(REPO, 'references');
+  const hadRefs = fs.existsSync(refsDir);
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12, meta: { review: { refs: { 1: [ref] } } } });
+  assert.equal(tool('export.mjs', [dir]).status, 0);
+  try {
+    const r = tool('review.mjs', [dir]);
+    assert.equal(r.status, 0, r.stderr);
+    const vs = path.join(refsDir, '_review', path.basename(dir), 'shot01-vs-ref.jpg');
+    assert.ok(fs.existsSync(vs), vs);
+    assert.match(r.stdout, /\+ references\/_review\/p\/shot01-vs-ref\.jpg/);
+  } finally {
+    if (!hadRefs) fs.rmSync(refsDir, { recursive: true, force: true });
+    else fs.rmSync(path.join(refsDir, '_review', path.basename(dir)), { recursive: true, force: true });
+  }
+});
+
+test('review: a format F4 card is checked against the grammar', () => {
+  const dir = rendered({
+    format: 'F4',
+    acts: [{ name: 'one', role: 'journey', t0: 0, t1: 0.4 }, { name: 'two', role: 'peak', t0: 0.4, t1: 0.7 }, { name: 'three', role: 'gift', t0: 0.7, t1: 1 }],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /FORMAT F4 \(mission\) checks, grammar\/FORMATS\.md/);
+  assert.match(r.stdout, /cuts on the 120 BPM 8th grid/);
+  assert.match(r.stdout, /rush: \d+ cuts one beat apart/);
+  assert.match(r.stdout, /format F4: (PASS|FAIL) \(\d+\/5\)/);
 });
