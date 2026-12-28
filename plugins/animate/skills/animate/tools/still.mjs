@@ -6,10 +6,13 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = (() => { try { return require('playwright-core'); } catch { try { return require('playwright'); } catch { return require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); } } })();
 import { startCoverage, writeCoverage } from './coverage.mjs';
+import { loadPageScript } from './page-script.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const si = args.indexOf('--scale'), scale = si >= 0 ? Number(args.splice(si, 2)[1]) : 1;
 const fi = args.indexOf('--format'), format = fi >= 0 ? args.splice(fi, 2)[1] : null;
@@ -23,14 +26,8 @@ await page.goto(pathToFileURL(path.resolve(file)).href + '?export=1' + (format ?
 await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
 await page.evaluate(() => document.fonts.ready);
 const times = String(sec).split(',').map(Number);
-const url = await page.evaluate(([ts, k]) => {
-  const T = window.TIMELINE, c = document.createElement('canvas'); c.width = T.width; c.height = T.height;
-  const w = Math.round(T.width * k), h = Math.round(T.height * k), GAP = ts.length > 1 ? Math.round(24 * k) : 0;
-  const s = document.createElement('canvas'); s.width = ts.length * w + (ts.length - 1) * GAP; s.height = h;
-  const g = s.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, s.width, s.height); g.imageSmoothingQuality = 'high';
-  ts.forEach((t, i) => { window.renderFrame(Math.round(t * T.fps) / T.fps, c); g.drawImage(c, i * (w + GAP), 0, w, h); });
-  return s.toDataURL('image/png');
-}, [times, scale]);
+await loadPageScript(page, path.join(HERE, 'page', 'still.js'));
+const url = await page.evaluate(([ts, k]) => window.STILL.compose(ts, k), [times, scale]);
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, Buffer.from(url.split(',')[1], 'base64'));
 console.log('still', out, `t=${times.join(', ')}s`, `scale ${scale}`);

@@ -71,6 +71,20 @@ test('page/gpu.js: the page reports what WebGL is running on', async () => {
   assert.ok(summary, 'gpu.js was measured');
 });
 
+test('page/still.js: one frame, and several side by side at a scale', async () => {
+  const { result, errors, measured } = await onPiece('still.js', async (page) => ({
+    one: await page.evaluate(() => window.STILL.compose([0.5], 1)),
+    three: await page.evaluate(() => window.STILL.compose([0.25, 0.75, 1.5], 0.5)),
+  }));
+  assert.deepEqual(errors, []);
+  assert.match(result.one, /^data:image\/png;base64,/);
+  assert.match(result.three, /^data:image\/png;base64,/);
+  assert.notEqual(result.one, result.three);
+  const summary = measured[path.join(PAGE_DIR, 'still.js')];
+  assert.ok(summary, 'still.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
 test('page-script: a page with no file origin gets the file inlined instead', async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
