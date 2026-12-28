@@ -101,6 +101,27 @@ test('page/tile.js: the grid comes back with timings and a determinism verdict',
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
 
+test('page/gallery.js: samples and the open slot are laid out together', async () => {
+  const { result, errors, measured } = await onPiece('gallery.js', async (page) => {
+    // a 4x4 png for the sample, made in the page itself
+    const items = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 270;
+      c.height = 480;
+      const g = c.getContext('2d');
+      g.fillStyle = '#335577';
+      g.fillRect(0, 0, 270, 480);
+      return [{ name: 'one', url: c.toDataURL('image/png') }, { name: 'custom', custom: true }];
+    });
+    return { png: await page.evaluate((list) => window.GALLERY.compose(list), items) };
+  });
+  assert.deepEqual(errors, []);
+  assert.match(result.png, /^[A-Za-z0-9+/=]+$/);
+  const summary = measured[path.join(PAGE_DIR, 'gallery.js')];
+  assert.ok(summary, 'gallery.js was measured');
+  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
 test('page-script: a page with no file origin gets the file inlined instead', async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
