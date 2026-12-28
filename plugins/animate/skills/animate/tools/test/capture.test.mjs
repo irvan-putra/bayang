@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { isPng, piece, pngSize, tmp, tool } from './helpers.mjs';
+import { loadChromium } from '../capture.mjs';
 
 const url = (dir) => pathToFileURL(path.join(dir, 'index.html')).href;
 
@@ -40,4 +41,17 @@ test('capture: --full captures the whole scrolling page', () => {
   const r = tool('capture.mjs', [url(dir), out, '--full', '--width', '300', '--height', '120', '--scale', '1', '--wait', '50']);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(pngSize(out).height >= 120);
+});
+
+test('capture: a machine without a local playwright falls back to the global one', () => {
+  const asked = [];
+  const chromium = loadChromium((spec) => {
+    asked.push(spec);
+    if (spec === 'playwright') throw new Error('Cannot find module');
+    return { chromium: 'the global one' };
+  });
+  assert.equal(chromium, 'the global one');
+  assert.equal(asked[0], 'playwright');
+  assert.match(asked[1], /playwright$/);
+  assert.ok(asked[1].length > asked[0].length, 'the second lookup is the global root');
 });
