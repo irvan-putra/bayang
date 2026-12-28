@@ -179,3 +179,11 @@ test('export: a piece whose wav renderer is missing stops before the mux', () =>
   assert.notEqual(r.status, 0);
   assert.ok(has('ffmpeg'));
 });
+
+test('export: a WebGL piece relaunches on the GPU flags and reports the renderer', () => {
+  const dir = smallPiece({ gpu: true });
+  const r = tool('export.mjs', [dir, '--no-audio', '--no-mux', '--from', '0', '--to', '0']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout + r.stderr, /gpu: |WARNING: no GPU for WebGL/);
+  assert.equal(frames(dir).length, 1);
+});
