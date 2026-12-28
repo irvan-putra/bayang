@@ -83,6 +83,23 @@ test('beats: a range with no peak in it still answers from its middle', () => {
   assert.ok(map.bpm >= 200 && map.bpm <= 260, `bpm ${map.bpm}`);
 });
 
+test('beats: a real track with a quiet stretch reports it as a drop', () => {
+  const dir = tmp();
+  const track = path.join(dir, 'drop.wav');
+  // clicks over a quiet tone (a track, not digital silence between clicks), with the middle 2s muted
+  const r0 = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi',
+    '-i', "aevalsrc='0.01*sin(2*PI*200*t)+if(lt(mod(t\\,0.5)\\,0.03)\\,0.9*sin(2*PI*1000*t)\\,0)':s=22050:d=10",
+    '-af', "volume=enable='between(t,4,6)':volume=0", '-ac', '1', track], { encoding: 'utf8' });
+  assert.equal(r0.status, 0, r0.stderr);
+  const r = tool('beats.mjs', [track, dir]);
+  assert.equal(r.status, 0, r.stderr);
+  const map = JSON.parse(fs.readFileSync(path.join(dir, 'beats.json'), 'utf8'));
+  assert.equal(map.quiet.length, 1, JSON.stringify(map.quiet));
+  assert.ok(map.quiet[0][0] >= 3.9 && map.quiet[0][0] <= 4.2, `drop starts at ${map.quiet[0][0]}s`);
+  assert.ok(map.quiet[0][1] >= 5.9 && map.quiet[0][1] <= 6.1, `drop ends at ${map.quiet[0][1]}s`);
+  assert.match(r.stdout, /drops: 4\.\d-6s/);
+});
+
 test('beats: a long track truncates the hit list', () => {
   const dir = tmp();
   const track = path.join(dir, 'long.wav');
