@@ -768,3 +768,56 @@ test("review: an F2 card with no bpm is judged on the 100 BPM 8th grid", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /on the 100 BPM 8th grid/);
 });
+
+test('review: a narration hit before a cut is measured to the next boundary, not the previous one', () => {
+  const dir = rendered({
+    narration: [{ t0: 0.1, t1: 0.9, text: 'two words', hits: [{ word: 'two', t: 0.45 }] }],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /hit "two" @ 0\.45s -> nearest cut 0\.50s/);
+});
+
+test('review: a rush cue that lands on a shot start rather than a cut still counts', () => {
+  const dir = rendered({
+    format: 'F4',
+    frames: 24,
+    fps: 12,
+    timeline: { cuts: [0.5, 1.5], cues: { rush: [0, 0.5, 1.0, 1.5] } },
+    audioLevels: [[0, 1.0, 3000], [1.0, 1.5, 60], [1.5, 1.6, 12000], [1.6, 2, 3000]],
+    acts: [{ name: 'gift', role: 'gift', t0: 1.5, t1: 2.0 }],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /PASS +rush: 4 cuts one beat apart \(0, 0\.5, 1, 1\.5\)/);
+});
+
+test('review: a frame that changes most of the picture at a listed cut fails the no-hard-cuts rule', () => {
+  const dir = rendered({
+    format: 'F2',
+    frames: 24,
+    fps: 12,
+    flashAt: 12,
+    timeline: { cuts: [1.0] },
+    acts: [{ name: 'gift', role: 'gift', t0: 0, t1: 2 }],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /FAIL +no hard cuts: 1 listed, \d+ frames change > 50% of coarse cells \([\d, ]+\)/);
+});
+
+test('review: an F2 card whose morph bridges are off the grid says so', () => {
+  const dir = rendered({ frames: 24, fps: 12, format: 'F2', timeline: { morphs: [0.3, 0.6] } });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /morph bridges: 2 \(0\.3, 0\.6s\), not all on the 120 BPM 8th grid/);
+});
+
+test('review: a narration hit exactly between two boundaries is measured to the nearer one', () => {
+  const dir = rendered({
+    narration: [{ t0: 0.1, t1: 0.9, text: 'two words', hits: [{ word: 'two', t: 0.3 }] }],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /hit "two" @ 0\.30s -> nearest cut 0\.50s/);
+});

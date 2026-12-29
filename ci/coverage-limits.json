@@ -45,6 +45,20 @@
       "location": 49,
       "why": "the arm is the fallback exit code for a --formats child that was killed by a signal: spawnSync reports that as status null, so r.status || 1 takes the 1. No test can produce a signal-killed grandchild - the child is a node process the test spawns indirectly, and the only way to signal it would be to signal the test's own descendants.",
       "proof": "export.mjs line 49: if (r.status !== 0) process.exit(r.status || 1); every other path through the --formats loop is covered by the test that makes a child fail with a real exit code."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/review.mjs",
+      "measure": "branches",
+      "location": 159,
+      "why": "the arm is the minus sign in the cut row's frame error. err is the first frame at or past the cut minus the nominal frame, and the first frame at or past a time is never before it, so err is never negative and the '-' cannot appear. A test cannot produce a negative value the arithmetic forbids.",
+      "proof": "review.mjs line 155: const fc = info.cutFrames[i], nominal = c * T.fps, err = fc - nominal, where cutFrames counts frames forward with past(f / T.fps, c), so fc / T.fps >= c and err >= 0."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/review.mjs",
+      "measure": "branches",
+      "location": 347,
+      "why": "the arm is the empty-string fallback for ffmpeg's stderr in the loudness block. ffmpeg writes its ebur128 summary to stderr on every run that decodes a file and an error when it cannot, so stderr is empty only when the process never started, which a test cannot arrange with ffmpeg installed and required by the suite.",
+      "proof": "review.mjs line 347: spawnSync('ffmpeg', [... 'ebur128=peak=true' ...]).stderr || ''; the unreadable-mix test shows the error text arriving on that same stream, and every readable mix prints the summary."
     }
   ]
 }
