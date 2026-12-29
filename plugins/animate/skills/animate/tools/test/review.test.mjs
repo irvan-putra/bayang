@@ -305,3 +305,56 @@ test('review: the phone sheet failing is reported, and the rest of the pass stil
   assert.match(r.stdout, /phone sheet failed/);
 });
 
+
+// TIMELINE fields the fixture does not model by default: a fast window (16ths), a supplied
+// track's grid offset, rush cues, a stage with a counter, an anchor without a tolerance.
+test('review: a fast window, a grid offset and rush cues are read from the timeline', () => {
+  const dir = rendered({
+    frames: 36, fps: 12,
+    timeline: { fastFrom: 0.5, fastTo: 1.5, gridOffset: 0.04, cues: { rush: [0.5, 1.0, 1.5, 2.0], montage: [[1.0, 1.5]] } },
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /16ths = 0\.125s allowed from 0\.5s to 1\.5s/);
+  assert.match(r.stdout, /montage/);
+});
+
+test('review: an anchor with no tolerance is judged at 40px', () => {
+  const dir = rendered({ anchor: { t0: 0, t1: 0.5, x: 140, y: 300 } });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ANCHOR \(0-0\.5s, target 140,300 \+-40px\)/);
+});
+
+test('review: a peak act joined by morph bridges is told there is no cut-rate rule', () => {
+  const dir = rendered({
+    frames: 36, fps: 12,
+    acts: [{ name: 'peak', role: 'peak', t0: 0.5, t1: 1.5 }],
+    morphs: [0.5, 0.75, 1.0, 1.25, 1.5],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /info +no cut-rate rule \(no hard cuts, or eras joined by morphs\)/);
+});
+
+test('review: narration lines that overlap and run fast fail the density check', () => {
+  const dir = rendered({
+    narration: [
+      { t0: 0.1, t1: 0.7, text: 'one two three four five six seven eight nine ten eleven twelve thirteen' },
+      { t0: 0.5, t1: 0.9, text: 'overlapping line' },
+    ],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /narration: \d+ words, density FAIL/);
+});
+
+test('review: a stage with a counter and an ignored patch is measured, not guessed at', () => {
+  const dir = rendered({
+    frames: 24, fps: 12,
+    timeline: { stage: { counter: [10, 10, 40, 40], ignore: [[0, 0, 20, 20]] } },
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /DEAD BEATS|dead beat/i);
+});

@@ -77,6 +77,7 @@ export function page(o = {}) {
   if (o.narration) T.narration = o.narration;
   if (o.anchor) T.anchor = o.anchor;
   if (o.morphs) T.morphs = o.morphs;
+  if (o.timeline) Object.assign(T, o.timeline);   // any other TIMELINE field a test needs: fastFrom, gridOffset, cues.rush, stage, ...
   if (o.irisClose) T.cues.irisClose = o.irisClose;
   return `<!doctype html>
 <meta charset="utf-8">
