@@ -112,6 +112,7 @@ function renderFrame(t, canvas) {
   g.fillStyle = '#efe5cf'; g.font = '18px sans-serif';
   g.fillText('frame ' + Math.round(t * TIMELINE.fps), 24, 220);
 
+  ${o.countsRenders ? "window.__renders = (window.__renders || 0) + 1; g.fillStyle = '#3ad'; g.fillRect(0, 0, 2 * window.__renders, 6);" : ''}
   ${o.consoleNoise ? "console.log('drawing ' + Math.round(t * TIMELINE.fps));" : ''}
   ${o.consoleError ? "console.error('bad pixel at ' + Math.round(t * TIMELINE.fps));" : ''}
   ${o.offFrameText ? "g.fillText('off the edge', W - 4, 260);" : ''}

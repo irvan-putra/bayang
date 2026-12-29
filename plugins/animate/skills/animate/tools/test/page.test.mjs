@@ -58,6 +58,16 @@ test('page/framehash.js: a frame comes back as a PNG of the piece', async () => 
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
 });
 
+test('page/tile.js: a page whose drawing depends on how many times it has drawn is reported not deterministic', async () => {
+  const { result, errors } = await onPiece('tile.js', async (page) => {
+    const one = await page.evaluate(() => window.TILE.grid([0, 3]));
+    return { one };
+  }, { piece: { countsRenders: true } });
+  assert.deepEqual(errors, []);
+  assert.equal(result.one.ms.length, 2);
+  assert.match(result.one.det, /frames 3, 0 differ on a second render/);
+});
+
 test('page/gpu.js: the page reports what WebGL is running on', async () => {
   const { result, errors, measured } = await onPiece('gpu.js', async (page) => {
     const first = await page.evaluate(() => window.GPUCHECK.read());
