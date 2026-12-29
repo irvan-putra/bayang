@@ -37,12 +37,15 @@ def all_at(value):
     return {name: (value, value) for name in MEASURES}
 
 
-def run(tmp, text, limits=None, detail=None):
+def run(tmp, text, limits=None, detail=None, browser=None):
     path = os.path.join(tmp, "coverage-summary.json")
     if text is not None:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
     environment = dict(os.environ, COVERAGE_ROOT=tmp)
+    if browser is not None:
+        with open(os.path.join(tmp, "coverage-browser.json"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(browser))
     if limits is not None:
         directory = os.path.join(tmp, "ci")
         os.makedirs(directory, exist_ok=True)
@@ -83,6 +86,30 @@ class UnreadBrowserReportTest(unittest.TestCase):
                 handle.write("{}")
             result = run(tmp, report(files, all_at(10)))
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+
+class BrowserReportShapeTest(unittest.TestCase):
+    """The browser report carries a list of unmatched scripts beside its files."""
+
+    def test_an_unmatched_files_list_is_read_and_named_not_crashed_on(self):
+        files = {"tools/export.mjs": all_at(10)}
+        browser = {
+            "files": ["/piece/pieces/grow/src/unreached.js"],
+            "tools/page/refs.js": {m: block(10, 10) for m in MEASURES},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, all_at(10)), browser=browser)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("measured by the browser outside the roots it was given", result.stdout)
+            self.assertIn("unreached.js", result.stdout)
+
+    def test_a_browser_entry_that_is_not_a_measured_file_fails_the_gate(self):
+        files = {"tools/export.mjs": all_at(10)}
+        browser = {"tools/page/refs.js": ["not", "a", "summary"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, all_at(10)), browser=browser)
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn("not a measured file", result.stderr)
 
 
 class LimitsTest(unittest.TestCase):

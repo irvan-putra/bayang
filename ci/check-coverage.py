@@ -63,13 +63,29 @@ def merge_browser(entries, totals, path=None):
     if path is None:
         path = BROWSER_REPORT
     if not os.path.exists(path):
-        return entries, totals, []
+        return entries, totals, [], []
     with open(path, encoding="utf-8") as handle:
         browser = json.load(handle)
     replaced = []
+    unmatched = []
     for name, summary in browser.items():
         if name == "total":
             continue
+        if name == "files":
+            # The writer records the scripts it measured outside the roots it was
+            # given under "files". Read it, say it, and never mistake it for a file.
+            if not isinstance(summary, list):
+                raise ValueError(
+                    "the browser report's 'files' key holds %s, not the list of unmatched scripts"
+                    % type(summary).__name__
+                )
+            unmatched = [str(entry) for entry in summary]
+            continue
+        if not isinstance(summary, dict):
+            raise ValueError(
+                "the browser report names %r with %s, which is not a measured file"
+                % (name, type(summary).__name__)
+            )
         entries[name] = {
             measure: (
                 int(summary.get(measure, {}).get("covered", 0)),
@@ -85,7 +101,7 @@ def merge_browser(entries, totals, path=None):
         )
         for measure in MEASURES
     }
-    return entries, totals, sorted(replaced)
+    return entries, totals, sorted(replaced), sorted(unmatched)
 
 
 def percent(covered, total):
@@ -202,9 +218,16 @@ def gate(report_path, max_short):
         )
         return 1
 
-    entries, totals, from_browser = merge_browser(
-        entries, totals, os.path.join(os.path.dirname(report_path), BROWSER_REPORT)
-    )
+    try:
+        entries, totals, from_browser, unmatched = merge_browser(
+            entries, totals, os.path.join(os.path.dirname(report_path), BROWSER_REPORT)
+        )
+    except ValueError as error:
+        print("coverage gate: %s is not a usable browser report: %s" % (BROWSER_REPORT, error), file=sys.stderr)
+        print("coverage gate: FAILED - a browser report the gate cannot read hides the files it measured", file=sys.stderr)
+        return 2
+    for name in unmatched:
+        print("  measured by the browser outside the roots it was given: %s" % name)
 
     # A per-tool report that nothing folded in is a figure written where the gate
     # does not read: the merge step removes each one as it folds it, so anything
