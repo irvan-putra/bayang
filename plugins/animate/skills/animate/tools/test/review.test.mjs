@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { REPO, piece, tmp, tool } from './helpers.mjs';
+import { REPO, piece, tmp, tool, wav } from './helpers.mjs';
 
 // a rendered piece to review: export writes the frames, the audio and the mp4
 const rendered = (o = {}) => {
@@ -168,4 +168,19 @@ test('review: a piece with shape-morph bridges checks them against the 8th grid'
   const r = tool('review.mjs', [dir]);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /MORPHS: 2 shape-morph bridges at 0\.25, 0\.5s, all centred on the 8th grid: PASS/);
+});
+
+test('review: a voice-over piece judges the payoff window on the score, not the mix', () => {
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12 });
+  fs.mkdirSync(path.join(dir, 'voice'), { recursive: true });
+  wav(path.join(dir, 'voice', 'voice.wav'), 1);
+  fs.writeFileSync(
+    path.join(dir, 'piece.json'),
+    JSON.stringify({ voice: { file: 'voice/voice.wav', music: -18, gain: 0 } }),
+  );
+  const e = tool('export.mjs', [dir]);
+  assert.equal(e.status, 0, e.stderr);
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /SOUND \(the payoff window on the score without the voice/);
 });
