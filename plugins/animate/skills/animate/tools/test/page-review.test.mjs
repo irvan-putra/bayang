@@ -9,6 +9,7 @@ import { TOOLS, piece, tmp } from './helpers.mjs';
 import { convert, record } from './browser-coverage.mjs';
 import { loadPageScript } from '../page-script.mjs';
 import { loadChromium } from '../browser.mjs';
+import { textCheck } from '../textcheck.mjs';
 
 const chromium = loadChromium();
 const PAGE_DIR = path.join(TOOLS, 'page');
@@ -57,4 +58,18 @@ test('page/review.js: a shaped anchor is read as x and y, and a piece without on
   assert.equal(none.info.shotOf.length, 12);
   // this page never enters the anchor loop, so its own statements are short by exactly that:
   // the branches and statements split across the pages, and the merged figure is the gate's
+});
+
+test('textcheck called with no options samples every 6th frame and passes no safe area', async () => {
+  const dir = piece(path.join(tmp('bayang-review-'), 'p'), { frames: 24, fps: 12 });
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto(pathToFileURL(path.join(dir, 'index.html')).href + '?export=1');
+  await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
+  try {
+    const bare = await textCheck(page);
+    assert.ok(bare.frames >= 4 && bare.frames <= 8, 'every 6th of 24 frames, plus each shot end');
+    const given = await textCheck(page, { every: 12 });
+    assert.ok(given.frames < bare.frames, 'a bigger step samples fewer frames');
+  } finally { await browser.close(); }
 });

@@ -1,6 +1,7 @@
 // textcheck.mjs: the report it prints, and a run over a piece that draws text.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { piece, tmp, tool } from './helpers.mjs';
@@ -61,4 +62,22 @@ test('textcheck: no piece directory is a usage error', () => {
   const r = tool('textcheck.mjs', []);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage: node tools\/textcheck\.mjs/);
+});
+
+test('textcheck: an index.html path is taken directly, and a piece with no piece.json has no ignore windows', () => {
+  const dir = piece(path.join(tmp(), 'p'), { offFrameText: true });
+  const byFile = tool('textcheck.mjs', [path.join(dir, 'index.html'), '--every', '6']);
+  assert.equal(byFile.status, 1, byFile.stdout + byFile.stderr);
+  assert.match(byFile.stdout, /cut off by the frame edge: off the edge/);
+
+  fs.rmSync(path.join(dir, 'piece.json'));
+  const noJson = tool('textcheck.mjs', [dir, '--every', '6']);
+  assert.equal(noJson.status, 1);
+  assert.match(noJson.stdout, /text: FAIL/);
+});
+
+test('textcheck: an allowed window with no reason is still reported as allowed', () => {
+  const { result, out } = capture(() => printTextCheck({ frames: 6, issues: [issue('overlaps other text', '"a" × "b"', 2, 2.5)] }, [[1.5, 3]]));
+  assert.equal(result, true);
+  assert.match(out, /OK {4}1 issue\(s\) in 1\.5–3s allowed by piece\.json review\.textIgnore: $/m);
 });
