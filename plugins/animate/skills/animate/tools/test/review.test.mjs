@@ -385,3 +385,36 @@ test('review: a piece whose loudness never drops reports no silence before the p
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /silence before it: 0\.0s at <= -40 dBFS in the 2s before/);
 });
+test('review: a timeline with no bpm and no safe area is judged at 100 BPM and the default portrait safe area', () => {
+  const dir = rendered({ timeline: { bpm: null, safe: null, cues: {} } });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /CUTS vs beat grid @ 100 BPM/);
+  assert.match(r.stdout, /all cuts on grid within 1 frame: (PASS|FAIL)/);
+  assert.doesNotMatch(r.stdout, /MONTAGE ON 2s/, 'no montage cue means no montage check');
+});
+
+test('review: an F4 card with no bpm and a rush of three cuts is judged at 100 BPM and fails the rush rule', () => {
+  const dir = rendered({ format: 'F4', timeline: { bpm: null, cues: { rush: [0.25, 0.5, 0.75] } } });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /cuts on the 100 BPM 8th grid/);
+  assert.match(r.stdout, /FAIL +rush: 3 cuts one beat apart/);
+});
+
+test('review: a mix shorter than the timeline shows -120 dBFS for the acts it does not reach', () => {
+  const dir = arcPiece([[0, 1.4, 3000], [1.4, 2.4, 6000], [2.4, 3.0, 120], [3.0, 3.6, 12000], [3.6, 4, 400]]);
+  wav(path.join(dir, 'renders', 'audio.wav'), 0.5);
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /gift\s+gift\s+3\.00-3\.60s.*-120\.0/);
+});
+
+test('review: an audio file ffmpeg cannot read is reported as n/a rather than crashing', () => {
+  const dir = rendered({ acts: [{ name: 'gift', role: 'gift', t0: 0, t1: 1 }] });
+  fs.writeFileSync(path.join(dir, 'renders', 'audio.wav'), 'not a wav');
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /the mix could not be read: .*audio\.wav holds no audio ffmpeg can decode/);
+  assert.match(r.stdout, /loudness: n\/a, range n\/a, true peak n\/a/);
+});

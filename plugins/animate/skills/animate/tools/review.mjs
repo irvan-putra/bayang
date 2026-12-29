@@ -285,7 +285,7 @@ if (T.format === 'F4') {
   for (let w = Math.max(0, L - 20); w < L; w++) { run = db[w] <= -40 ? run + 1 : 0; best = Math.max(best, run); }
   const loopDiff = frameDiff(nFrames - 1, 0), typical = avg(diff.slice(1, Math.min(40, nFrames)));
   const fc = [
-    [onGrid >= 0.8, `cuts on the ${T.bpm} BPM 8th grid: ${(onGrid * 100).toFixed(0)}% (needs >= 80%)`],
+    [onGrid >= 0.8, `cuts on the ${T.bpm || 100} BPM 8th grid: ${(onGrid * 100).toFixed(0)}% (needs >= 80%)`],
     [loopDiff <= typical, `flash-forward loop: last-vs-first diff ${loopDiff.toFixed(2)} <= typical ${typical.toFixed(2)}`],
     [rushOk, `rush: ${rush.length} cuts one beat apart (${rush.join(', ')})`],
     [best >= 4, `silence before the payoff: ${(best / 10).toFixed(1)}s at <= -40 dBFS in the 2s before the loudest window (needs >= 0.4s)`],
@@ -320,7 +320,7 @@ if (T.format === 'F2') {
   const fc = [
     [T.cuts.length === 0 && hard.length === 0, `no hard cuts: ${T.cuts.length} listed, ${hard.length} frames change > 50% of coarse cells${hard.length ? ' (' + hard.slice(0, 8).join(', ') + ')' : ''} (max ${(maxShare * 100).toFixed(0)}%)`],
     [still / (nFrames - 1) >= 0.85, `the stage holds: ${(100 * still / (nFrames - 1)).toFixed(0)}% of frames with the stage (outside the screen and text) still (needs >= 85%)`],
-    [morphs.length >= 4 && onGrid, `morph bridges: ${morphs.length} (${morphs.join(', ')}s), ${onGrid ? 'all' : 'not all'} on the ${T.bpm} BPM 8th grid (needs >= 4)`],
+    [morphs.length >= 4 && onGrid, `morph bridges: ${morphs.length} (${morphs.join(', ')}s), ${onGrid ? 'all' : 'not all'} on the ${T.bpm || 100} BPM 8th grid (needs >= 4)`],
     [present / nFrames >= 0.8, `counter present: ${(100 * present / nFrames).toFixed(0)}% of frames (needs >= 80%)`],
     [best >= 4, `silence before the payoff: ${(best / 10).toFixed(1)}s at <= -40 dBFS in the 2s before the loudest window (needs >= 0.4s)`],
     [!!gift && L / 10 >= gift.t0 && L / 10 < gift.t1, `loudest 100ms window at ${(L / 10).toFixed(1)}s (${db[L].toFixed(1)} dBFS) falls in the payoff act ${gift ? gift.t0 + '-' + gift.t1 + 's' : '-'}`],
@@ -339,7 +339,9 @@ if (fs.existsSync(WAV)) {
   const pcm = spawnSync('ffmpeg', ['-v', 'error', '-i', SOUND_WAV, '-ac', '1', '-ar', String(SR), '-f', 's16le', '-'], { maxBuffer: 1 << 28 }).stdout;
   const db = [];
   for (let o = 0; o + WIN * 2 <= pcm.length; o += WIN * 2) { let q = 0; for (let i = 0; i < WIN; i++) { const v = pcm.readInt16LE(o + i * 2) / 32768; q += v * v; } db.push(10 * Math.log10(q / WIN + 1e-12)); }
-  const L = db.indexOf(Math.max(...db));
+  // A mix ffmpeg cannot decode leaves db empty: the pass reports that it could not
+  // read the audio instead of indexing an empty array and dying on the first line.
+  const L = db.length ? db.indexOf(Math.max(...db)) : -1;
   let run = 0, best = 0, bestEnd = L;
   for (let w = Math.max(0, L - 20); w < L; w++) { run = db[w] <= -40 ? run + 1 : 0; if (run > best) { best = run; bestEnd = w; } }
   const eb = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', WAV, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8' }).stderr || '';
@@ -347,8 +349,9 @@ if (fs.existsSync(WAV)) {
   const I = num(/Integrated loudness:[\s\S]*?I:\s+(-?[\d.]+) LUFS/), LRA = num(/Loudness range:[\s\S]*?LRA:\s+(-?[\d.]+) LU/), TP = num(/True peak:[\s\S]*?Peak:\s+(-?[\d.]+) dBFS/);
   const gift = (T.acts || []).find((a) => a.role === 'gift');
   console.log(SOUND_WAV === SCORE_WAV ? '\nSOUND (the payoff window on the score without the voice: renders/audio-score.wav; loudness on the mix)' : '\nSOUND (mix: renders/audio.wav)');
-  console.log(`  loudest 100ms window: ${(L / 10).toFixed(1)}s (${db[L].toFixed(1)} dBFS)${gift ? ` - ${L / 10 >= gift.t0 && L / 10 < gift.t1 ? 'in' : 'NOT in'} the payoff act ${gift.t0}-${gift.t1}s` : ''}`);
-  console.log(`  silence before it: ${(best / 10).toFixed(1)}s at <= -40 dBFS${best ? ` ending ${((bestEnd + 1) / 10).toFixed(1)}s` : ''} in the 2s before (craft.md wants 0.5-4s when the story has a turn)`);
+  if (!db.length) console.log(`  the mix could not be read: ${SOUND_WAV} holds no audio ffmpeg can decode`);
+  else console.log(`  loudest 100ms window: ${(L / 10).toFixed(1)}s (${db[L].toFixed(1)} dBFS)${gift ? ` - ${L / 10 >= gift.t0 && L / 10 < gift.t1 ? 'in' : 'NOT in'} the payoff act ${gift.t0}-${gift.t1}s` : ''}`);
+  if (db.length) console.log(`  silence before it: ${(best / 10).toFixed(1)}s at <= -40 dBFS${best ? ` ending ${((bestEnd + 1) / 10).toFixed(1)}s` : ''} in the 2s before (craft.md wants 0.5-4s when the story has a turn)`);
   console.log(`  loudness: ${I != null ? I.toFixed(1) + ' LUFS integrated' : 'n/a'}, range ${LRA != null ? LRA.toFixed(1) + ' LU' : 'n/a'}, true peak ${TP != null ? TP.toFixed(1) + ' dBFS' : 'n/a'} (phone target about -16 to -14 LUFS, peak <= -1)`);
 }
 // ---- dead beats: something new should happen every 2-4s; flag stretches where the picture barely changes
