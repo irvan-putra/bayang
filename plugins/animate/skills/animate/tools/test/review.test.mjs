@@ -821,3 +821,15 @@ test('review: a narration hit exactly between two boundaries is measured to the 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /hit "two" @ 0\.30s -> nearest cut 0\.50s/);
 });
+
+test('review: a narration hit is measured to a later boundary when that one is nearer', () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    timeline: { cuts: [0.5] },
+    narration: [{ t0: 0.1, t1: 0.9, text: 'two words', hits: [{ word: 'two', t: 0.9 }] }],
+  });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /hit "two" @ 0\.90s -> nearest cut 1\.00s \(f12\), \+1\.2 frames/);
+});
