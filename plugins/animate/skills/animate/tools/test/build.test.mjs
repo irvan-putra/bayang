@@ -202,3 +202,17 @@ test('build: a styles/<name>/<file> the piece ships itself is taken from the pie
   assert.equal(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), /the piece own copy/);
 });
+
+test('build: a styles/ path the piece does not have is read from the style folder', () => {
+  const dir = srcPiece(path.join(tmp(), 'p'), { parts: { 'src/a.js': 'const A = 1;\n' }, meta: { build: ['src/head.html', 'src/a.js', 'styles/cut-paper/kit.js', 'src/tail.js'] } });
+  const r = build([dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'index.html')));
+});
+
+test('build: a part with a syntax error stops the build and says where', () => {
+  const dir = srcPiece(path.join(tmp(), 'p'), { parts: { 'src/bad.js': 'const = ;\n' }, build: ['src/head.html', 'style', 'src/bad.js', 'src/tail.js'] });
+  const r = build([dir]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /syntax error:/);
+});
