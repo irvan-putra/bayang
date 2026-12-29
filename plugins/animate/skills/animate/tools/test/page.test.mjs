@@ -306,6 +306,35 @@ window.TIMELINE = TIMELINE;
   assert.ok(measured[path.join(PAGE_DIR, 'textcheck.js')], 'textcheck.js was measured');
 });
 
+test('page/gpu.js: a browser with no WebGL at all says so instead of reporting a renderer', async (t) => {
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  const dir = piece(path.join(tmp('bayang-gpu-off-'), 'p'), {});
+  await page.goto(pathToFileURL(path.join(dir, 'index.html')).href + '?export=1');
+  await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
+  await loadPageScript(page, path.join(PAGE_DIR, 'gpu.js'));
+  const hasGL = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  });
+  if (hasGL) {
+    // this browser has a GPU: the no-GPU behaviour is not this machine's state to assert
+    await browser.close();
+    return t.skip('this browser has WebGL, so there is no no-WebGL path to check');
+  }
+  const read = await page.evaluate(() => window.GPUCHECK.read());
+  const entries = await page.coverage.stopJSCoverage();
+  await browser.close();
+  record(await convert(entries, [path.join(PAGE_DIR, 'gpu.js')]));
+
+  assert.deepEqual(errors, []);
+  assert.equal(read.ok, false, 'a browser without WebGL is not a renderer to trust');
+  assert.equal(read.renderer, 'no WebGL');
+});
+
 test('page/export.js: the frame size the piece declares, a frame as a PNG, and the motion-blur average', async () => {
   const { result, errors, measured } = await onPiece('export.js', async (page) => ({
     meta: await page.evaluate(() => window.EXPORT.meta()),
