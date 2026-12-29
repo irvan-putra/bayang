@@ -110,3 +110,26 @@ test('voice: a line is timed from what was heard, and the words it missed are fi
   assert.equal(none.matched, 0);
   assert.ok(none.words.every((w) => w.est === true));
 });
+
+test('voice: a line with no id of its own is named by its place in the script', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'voice'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'voice', 'script.json'), JSON.stringify({ lines: [{ text: 'One line.' }] }));
+  wav(path.join(dir, 'voice', 'l1.wav'), 1);
+  const r = tool('voice.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  const voice = JSON.parse(fs.readFileSync(path.join(dir, 'voice.json'), 'utf8'));
+  assert.equal(voice.lines[0].id, 'l1');
+  assert.equal(voice.lines[0].take, 'voice/l1.wav');
+});
+
+test('voice: a take that cannot be decoded stops the run and names the file', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'voice'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'voice', 'script.json'), JSON.stringify({ lines: [{ id: 'open', text: 'One line.', file: 'open.wav' }] }));
+  fs.writeFileSync(path.join(dir, 'voice', 'open.wav'), 'this is not a wav file');
+  const r = tool('voice.mjs', [dir]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /could not decode .*open\.wav/);
+  assert.equal(fs.existsSync(path.join(dir, 'voice.json')), false, 'no voice.json is written');
+});
