@@ -195,3 +195,27 @@ test('review: another format is reviewed from its own frames, render and folder'
   assert.equal(second.length, 1, `expected one second-format folder, found ${second.join(', ')}`);
   assert.ok(fs.existsSync(path.join(dir, second[0], 'shot01-sheet.jpg')));
 });
+
+test('review: a cut whose iris fills first is noted as that, not as a miss', () => {
+  // the biggest change in the frame sits two frames after the cut, and an iris
+  // closes exactly on the cut: the note has to say the iris explains it
+  const dir = rendered({ flashAt: 8, irisClose: [[0.2, 0.5]] });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /f\d+ \(iris fills first\)/);
+});
+
+test('review: a cut whose biggest change is away from it is marked for checking', () => {
+  const dir = rendered({ flashAt: 8 });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /f\d+ CHECK/);
+});
+
+test('review: a picture that holds still for longer than deadMax is a dead beat', () => {
+  const dir = rendered({ stillFrom: 0, meta: { review: { deadMax: 0.2 } } });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /WARN {2}\d+\.\d+-\d+\.\d+s: \d+\.\ds with nothing new on screen \(deadMax 0\.2s\)/);
+  assert.match(r.stdout, /dead beats: WARN \(1 stretch over 0\.2s\)/);
+});

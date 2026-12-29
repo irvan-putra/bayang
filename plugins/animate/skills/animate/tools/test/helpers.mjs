@@ -77,6 +77,7 @@ export function page(o = {}) {
   if (o.narration) T.narration = o.narration;
   if (o.anchor) T.anchor = o.anchor;
   if (o.morphs) T.morphs = o.morphs;
+  if (o.irisClose) T.cues.irisClose = o.irisClose;
   return `<!doctype html>
 <meta charset="utf-8">
 <canvas id="c" width="${T.width}" height="${T.height}"></canvas>
@@ -91,6 +92,8 @@ ${o.anchor ? (o.anchorShapes ? 'function anchorAt(t) { return Math.round(t * 12)
 function renderFrame(t, canvas) {
   const c = canvas || document.getElementById('c'), g = c.getContext('2d');
   g.fillStyle = '#101010'; g.fillRect(0, 0, W, H);
+  ${o.flashAt == null ? '' : `if (Math.round(t * TIMELINE.fps) === ${o.flashAt}) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H); return; }`}
+  ${o.stillFrom == null ? '' : `if (t >= ${o.stillFrom}) { g.fillStyle = '#f0b27c'; g.fillRect(80, 40, 60, 60); return; }`}
   g.fillStyle = '#f0b27c'; g.fillRect(20 + Math.round((t * 40) % 60), 40, 60, 60);
   g.fillStyle = '#efe5cf'; g.font = '18px sans-serif';
   g.fillText('frame ' + Math.round(t * TIMELINE.fps), 24, 220);
