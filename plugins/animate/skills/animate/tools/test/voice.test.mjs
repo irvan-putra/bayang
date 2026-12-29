@@ -157,3 +157,23 @@ test('voice: words the recogniser missed at the ends of a line fill from the lin
   assert.equal(last.t1, 1.1, 'a missed word at the end finishes where the line does');
   assert.ok(middle.t0 >= 0.4 && middle.t1 <= 0.7);
 });
+
+// a stand-in for the word-timing pass: the tool runs `python3 voice_words.py <wav> --model <m>`,
+// so a python3 first on PATH answers with the same shape the real one does
+const fakeWords = (words) => {
+  const dir = tmp('fake-python-');
+  fs.writeFileSync(path.join(dir, 'python3'), `#!/bin/sh
+echo "loading"
+echo '${JSON.stringify(words)}'
+`, { mode: 0o755 });
+  return { PATH: dir + ':' + process.env.PATH };
+};
+
+test('voice: a partly-heard line says how many words it heard, and a dangling --model still finishes', () => {
+  const dir = voicePiece(tmp(), [{ id: 'open', text: 'A tiny seed wakes up.' }]);
+  // three of the five words heard: the rest are filled between their neighbours
+  const heard = [{ w: 'A', t0: 0.1, t1: 0.2 }, { w: 'tiny', t0: 0.25, t1: 0.4 }, { w: 'seed', t0: 0.45, t1: 0.6 }];
+  const r = tool('voice.mjs', [dir, '--model'], { env: fakeWords(heard) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /word times [1-4]\/5 heard, the rest filled in/, 'some words heard, the rest filled in');
+});
