@@ -131,7 +131,6 @@ def gate(report_path, max_short):
             if total and covered < total:
                 short.append((name, measure, covered, total))
 
-    print("coverage gate: every measure at 100\n")
     print("measured files (%d)" % len(entries))
     for name in from_browser:
         print("  measured in a browser: %s" % name)

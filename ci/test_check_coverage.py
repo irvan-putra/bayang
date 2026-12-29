@@ -55,6 +55,17 @@ class GateTest(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             self.assertIn("PASSED", result.stdout)
 
+    def test_a_failing_run_does_not_claim_a_pass(self):
+        # The gate used to print "every measure at 100" before it listed the
+        # figures that were short, so the top of a failing log read as a pass.
+        files = {"tools/export.mjs": {**all_at(10), "branches": (4, 10)}}
+        total = {**all_at(10), "branches": (4, 10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total))
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertNotIn("every measure at 100", result.stdout)
+            self.assertNotIn("PASSED", result.stdout)
+
     def test_short_measure_names_file_and_measure(self):
         files = {
             "tools/export.mjs": {
