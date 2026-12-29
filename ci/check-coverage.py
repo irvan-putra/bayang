@@ -25,6 +25,7 @@ DEFAULT_REPORT = os.path.join("coverage", "coverage-summary.json")
 # present its figures replace the node ones for the files it names.
 BROWSER_REPORT = "coverage-browser.json"
 LIMITS = "coverage-limits.json"
+DETAIL = "coverage-final.json"
 
 
 def load(path):
@@ -101,10 +102,10 @@ def load_limits(path):
     quietly passes.
     """
     if not os.path.exists(path):
-        return {}
+        return []
     with open(path, "r", encoding="utf-8") as handle:
         document = json.load(handle)
-    limits = {}
+    limits = []
     for entry in document.get("limits", []):
         missing = [key for key in ("file", "measure", "why", "proof") if not entry.get(key)]
         if missing:
@@ -117,8 +118,55 @@ def load_limits(path):
                 "%s: %s names measure %r, which is not one of %s"
                 % (path, entry["file"], entry["measure"], ", ".join(MEASURES))
             )
-        limits[(entry["file"], entry["measure"])] = entry
+        location = entry.get("location")
+        if location is not None:
+            if isinstance(location, int):
+                entry["lines"] = (location, location)
+            elif (
+                isinstance(location, list)
+                and len(location) == 2
+                and all(isinstance(n, int) for n in location)
+            ):
+                entry["lines"] = (min(location), max(location))
+            else:
+                raise ValueError(
+                    "%s: %s has a location that is neither a line nor a [start, end] pair"
+                    % (path, entry["file"])
+                )
+        else:
+            entry["lines"] = None
+        limits.append(entry)
     return limits
+
+
+def uncovered_lines(detail, name, measure):
+    """The lines a measure is short on, read from c8's json report.
+
+    The summary says how many are missing; only the json report says where, and an
+    accepted gap has to name a place rather than a whole measure.
+    """
+    file = None
+    for path, data in detail.items():
+        if path == name or path.endswith(os.sep + name) or name.endswith(path):
+            file = data
+            break
+    if file is None:
+        return None
+    lines = set()
+    if measure == "branches":
+        for key, branch in file.get("branchMap", {}).items():
+            counts = file.get("b", {}).get(key, [])
+            if any(count == 0 for count in counts):
+                lines.add(branch["loc"]["start"]["line"])
+    elif measure in ("statements", "lines"):
+        for key, statement in file.get("statementMap", {}).items():
+            if file.get("s", {}).get(key, 1) == 0:
+                lines.add(statement["start"]["line"])
+    elif measure == "functions":
+        for key, function in file.get("fnMap", {}).items():
+            if file.get("f", {}).get(key, 1) == 0:
+                lines.add(function["decl"]["start"]["line"])
+    return lines
 
 
 def matches(name, file):
@@ -180,25 +228,67 @@ def gate(report_path, max_short):
         print("coverage gate: FAILED - a limits file that cannot be read hides every gap it names", file=sys.stderr)
         return 2
 
+    detail = {}
+    if any(entry["lines"] is not None for entry in limits):
+        detail_path = os.environ.get("COVERAGE_DETAIL") or os.path.join(
+            os.path.dirname(report_path), DETAIL
+        )
+        if os.path.exists(detail_path):
+            try:
+                with open(detail_path, encoding="utf-8") as handle:
+                    detail = json.load(handle)
+            except (OSError, json.JSONDecodeError):
+                detail = {}
+
     short = []
     accepted = []
+    considered = set()
+    located_hits = []
     for name in sorted(entries):
         for measure in MEASURES:
             covered, total = entries[name].get(measure, (0, 0))
             if not total or covered >= total:
                 continue
-            entry = next((e for (f, m), e in limits.items() if m == measure and matches(name, f)), None)
-            if entry:
-                accepted.append((name, measure, covered, total, entry))
-            else:
-                short.append((name, measure, covered, total))
+            entries_for = [e for e in limits if e["measure"] == measure and matches(name, e["file"])]
+            whole = [e for e in entries_for if e["lines"] is None]
+            located = [e for e in entries_for if e["lines"] is not None]
+            if whole:
+                accepted.append((name, measure, covered, total, whole[0]))
+                considered.add((name, measure))
+                continue
+            if located:
+                where = uncovered_lines(detail, name, measure)
+                if where is None:
+                    print(
+                        "coverage gate: %s is listed with a location but no json report names its lines; "
+                        "run c8 with --reporter=json and pass --detail" % name
+                    )
+                    return 2
+                outside = sorted(
+                    line
+                    for line in where
+                    if not any(e["lines"][0] <= line <= e["lines"][1] for e in located)
+                )
+                for e in located:
+                    if any(e["lines"][0] <= line <= e["lines"][1] for line in where):
+                        located_hits.append((name, measure, e))
+                if not outside:
+                    for e in located:
+                        accepted.append((name, measure, covered, total, e))
+                    considered.add((name, measure))
+                    continue
+                short.append((name, measure, covered, total, outside))
+                considered.add((name, measure))
+                continue
+            short.append((name, measure, covered, total, None))
+            considered.add((name, measure))
 
     # An entry whose figure is whole now is a stale exclusion, and a stale
     # exclusion reads as a gap that is still open when it is not.
     stale = [
         entry
-        for (file, measure), entry in limits.items()
-        if not any(matches(name, file) and m == measure for name, m, _, _, _ in accepted)
+        for entry in limits
+        if not any(m == entry["measure"] and matches(name, entry["file"]) for name, m in considered)
     ]
 
     print("measured files (%d)" % len(entries))
@@ -214,19 +304,43 @@ def gate(report_path, max_short):
 
     # Printed on every run, green or red: an accepted gap nobody sees is a gap.
     for name, measure, covered, total, entry in accepted:
+        where = entry["lines"]
         print(
-            "accepted gap: %-11s %d of %d   %s"
-            % (measure.lower(), covered, total, name)
+            "accepted gap: %-11s %d of %d   %s%s"
+            % (
+                measure.lower(),
+                covered,
+                total,
+                name,
+                " (line %d)" % where[0] if where and where[0] == where[1] else
+                " (lines %d-%d)" % where if where else "",
+            )
         )
         print("  why:   %s" % entry["why"])
         print("  proof: %s" % entry["proof"])
-    if accepted:
+    for name, measure, entry in located_hits:
+        start, end = entry["lines"]
+        print(
+            "accepted line: %-11s line %s   %s"
+            % (measure.lower(), start if start == end else "%d-%d" % (start, end), name)
+        )
+        print("  why:   %s" % entry["why"])
+        print("  proof: %s" % entry["proof"])
+    if accepted or located_hits:
         print()
 
     for entry in stale:
+        where = entry["lines"]
         print(
-            "coverage gate: %s %s is listed in %s but is at 100 now; remove the entry"
-            % (entry["file"], entry["measure"], os.path.basename(limits_path))
+            "coverage gate: %s %s is listed in %s but %s now; remove the entry"
+            % (
+                entry["file"],
+                entry["measure"],
+                os.path.basename(limits_path),
+                "line %d is covered" % where[0] if where and where[0] == where[1]
+                else "lines %d-%d are covered" % where if where
+                else "is at 100",
+            )
         )
     if stale:
         print(
@@ -256,8 +370,10 @@ def gate(report_path, max_short):
             "" if len({s[0] for s in short}) == 1 else "s",
         )
     )
-    for name, measure, covered, total in short[:max_short]:
+    for name, measure, covered, total, outside in short[:max_short]:
         print("  %-11s %d of %d   %s" % (measure.lower(), covered, total, name))
+        if outside:
+            print("      not listed: line%s %s" % ("" if len(outside) == 1 else "s", ", ".join(str(n) for n in outside)))
     if len(short) > max_short:
         print("  ... and %d more" % (len(short) - max_short))
     print()

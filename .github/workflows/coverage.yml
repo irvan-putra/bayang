@@ -77,7 +77,7 @@ jobs:
             --include 'pieces/grow/src/**/*.js' \
             --include 'plugins/animate/skills/animate/tools/page/**/*.js' \
             --exclude 'plugins/animate/skills/animate/tools/test/**' \
-            --reporter=json-summary --reporter=text-summary \
+            --reporter=json-summary --reporter=json --reporter=text-summary \
             --report-dir=coverage \
             node plugins/animate/skills/animate/tools/test/run.mjs \
             2>&1 | tee test-output.txt

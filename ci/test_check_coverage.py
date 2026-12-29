@@ -37,7 +37,7 @@ def all_at(value):
     return {name: (value, value) for name in MEASURES}
 
 
-def run(tmp, text, limits=None):
+def run(tmp, text, limits=None, detail=None):
     path = os.path.join(tmp, "coverage-summary.json")
     if text is not None:
         with open(path, "w", encoding="utf-8") as handle:
@@ -49,6 +49,11 @@ def run(tmp, text, limits=None):
         with open(os.path.join(directory, "coverage-limits.json"), "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"limits": limits}))
         environment["COVERAGE_LIMITS"] = os.path.join(directory, "coverage-limits.json")
+    if detail is not None:
+        detail_path = os.path.join(tmp, "coverage-final.json")
+        with open(detail_path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(detail))
+        environment["COVERAGE_DETAIL"] = detail_path
     return subprocess.run(
         [sys.executable, GATE, "--report", path],
         capture_output=True,
@@ -128,6 +133,59 @@ class LimitsTest(unittest.TestCase):
             result = run(tmp, report(files, total), [broken])
             self.assertEqual(2, result.returncode, result.stdout + result.stderr)
             self.assertIn("missing why", result.stderr)
+
+
+class LocatedLimitTest(unittest.TestCase):
+    """An entry names a line, so it excuses that arm and nothing else in the file."""
+
+    def entry(self, location):
+        return {
+            "file": "tools/review.mjs",
+            "measure": "branches",
+            "location": location,
+            "why": "the arm cannot be reached",
+            "proof": "the reason it cannot be reached",
+        }
+
+    def detail(self, *lines):
+        return {
+            "tools/review.mjs": {
+                "branchMap": {str(i): {"loc": {"start": {"line": line}}} for i, line in enumerate(lines)},
+                "b": {str(i): [0, 1] for i in range(len(lines))},
+            }
+        }
+
+    def test_a_listed_line_is_accepted_and_printed_with_its_location(self):
+        files = {"tools/review.mjs": {**all_at(10), "branches": (9, 10)}}
+        total = {**all_at(10), "branches": (9, 10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total), [self.entry(57)], self.detail(57))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("accepted gap", result.stdout)
+            self.assertIn("(line 57)", result.stdout)
+
+    def test_a_short_figure_outside_the_listed_line_still_fails_and_names_it(self):
+        files = {"tools/review.mjs": {**all_at(10), "branches": (8, 10)}}
+        total = {**all_at(10), "branches": (8, 10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total), [self.entry(57)], self.detail(57, 159))
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("not listed: line 159", result.stdout)
+
+    def test_a_listed_line_that_is_covered_now_fails_as_stale(self):
+        files = {"tools/review.mjs": all_at(10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, all_at(10)), [self.entry(57)], self.detail())
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("line 57 is covered now", result.stdout)
+
+    def test_a_location_without_a_json_report_is_a_failed_gate(self):
+        files = {"tools/review.mjs": {**all_at(10), "branches": (9, 10)}}
+        total = {**all_at(10), "branches": (9, 10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total), [self.entry(57)])
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn("no json report names its lines", result.stdout)
 
 
 class GateTest(unittest.TestCase):
