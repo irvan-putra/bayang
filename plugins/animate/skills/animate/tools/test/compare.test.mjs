@@ -49,3 +49,14 @@ test('compare: a page error is printed and the exit code says so', () => {
   assert.match(r.stderr, /PAGE ERROR: the frame that cannot draw/);
   assert.ok(isPng(out), 'the comparison is still written');
 });
+
+test('compare: an index.html and a jpeg reference are taken as they are', () => {
+  const dir = piece(path.join(tmp(), 'p'));
+  const ref = path.join(tmp(), 'ref.jpg');
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=400x300', '-vf', 'drawbox=x=50:y=40:w=300:h=220:color=red@1:t=fill', '-frames:v', '1', ref], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const out = path.join(tmp(), 'cmp.png');
+  const r = tool('compare.mjs', [ref, path.join(dir, 'index.html'), '0.5', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(isPng(out));
+});
