@@ -38,6 +38,13 @@
       "location": 105,
       "why": "the arm is a machine with none of the three font files the sheet label uses. It is a property of the machine, not of the piece: the three paths are fixed and the CI job installs fonts-dejavu-core, so the fallback to font='monospace' cannot be produced by a test.",
       "proof": "review.mjs line 105 lists C:/Windows/Fonts/consolab.ttf, /System/Library/Fonts/Menlo.ttc and /usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf; .github/workflows/coverage.yml installs fonts-dejavu-core before the suite."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/export.mjs",
+      "measure": "branches",
+      "location": 49,
+      "why": "the arm is the fallback exit code for a --formats child that was killed by a signal: spawnSync reports that as status null, so r.status || 1 takes the 1. No test can produce a signal-killed grandchild - the child is a node process the test spawns indirectly, and the only way to signal it would be to signal the test's own descendants.",
+      "proof": "export.mjs line 49: if (r.status !== 0) process.exit(r.status || 1); every other path through the --formats loop is covered by the test that makes a child fail with a real exit code."
     }
   ]
 }
