@@ -81,11 +81,32 @@ test('grow: the piece\'s source runs in a browser and each file is measured unde
   }
 });
 
+// What the conversion actually produced, for the case where this guard fails in CI
+// and passes on a workstation: the keys measured, each file's statement total, and the
+// first bytes of the source it converted. Silent unless GROW_COVERAGE_DEBUG is set, and
+// printed on the failure path regardless, because a failure is when it is wanted.
+function describeMeasured(measured) {
+  const lines = [`measured ${Object.keys(measured).length} file(s)`];
+  for (const [name, summary] of Object.entries(measured)) {
+    const head = (() => {
+      try {
+        return JSON.stringify(fs.readFileSync(name, 'utf8').slice(0, 80));
+      } catch (error) {
+        return `unreadable: ${error.message}`;
+      }
+    })();
+    lines.push(`  ${name}: statements ${summary.statements.covered}/${summary.statements.total}, source starts ${head}`);
+  }
+  return lines.join('\n');
+}
+
 test('grow: the browser report is written where the gate reads it', async () => {
   const { measured } = await measureOnce();
+  if (process.env.GROW_COVERAGE_DEBUG) console.error(describeMeasured(measured));
   const out = record(measured);
   const written = JSON.parse(fs.readFileSync(out, 'utf8'));
   const scenes = Object.entries(written).find(([name]) => name.endsWith('scenes.js'));
+  if (!scenes || !(scenes[1].statements.total > 100)) console.error(describeMeasured(measured));
   assert.ok(scenes, 'scenes.js is in the report');
   assert.ok(scenes[1].statements.total > 100, `scenes.js statements: ${scenes[1].statements.total}`);
 });
