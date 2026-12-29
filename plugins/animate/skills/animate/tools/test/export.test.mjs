@@ -269,3 +269,27 @@ test('export: a long piece reports its pace and shares the queue between workers
   assert.equal(frames(dir).length, 30);
   assert.match(r.stdout, /24\/30 frames/);
 });
+
+test('export: a format run stops when one of its children does', () => {
+  const dir = smallPiece();
+  const r = tool('export.mjs', [dir, '--formats', '1:1,9:16', '--no-audio'], { env: fakeFfmpeg(0) });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /=== format 1:1/);
+});
+
+test('export: a piece with no piece.json still exports', () => {
+  const dir = smallPiece();
+  fs.rmSync(path.join(dir, 'piece.json'));
+  const r = tool('export.mjs', [dir, '--no-audio', '--no-mux', '--from', '0', '--to', '0']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(frames(dir).length, 1);
+});
+
+
+
+test('export: a piece with no wav renderer muxes the picture alone', () => {
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12, noAudio: true });
+  const r = tool('export.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'renders', 'final.mp4')));
+});
