@@ -105,7 +105,11 @@ test('grow: the browser report is written where the gate reads it', async () => 
   if (process.env.GROW_COVERAGE_DEBUG) console.error(describeMeasured(measured));
   const out = record(measured);
   const written = JSON.parse(fs.readFileSync(out, 'utf8'));
-  const scenes = Object.entries(written).find(([name]) => name.endsWith('scenes.js'));
+  // The piece's own source, not any file called scenes.js: a temp build copy that some
+  // other test measured can share the basename, and in CI one did, which made this guard
+  // read a one-statement temp file and report the conversion as broken.
+  const source = path.join(GROW, 'src', 'scenes.js');
+  const scenes = Object.entries(written).find(([name]) => path.resolve(name) === path.resolve(source));
   if (!scenes || !(scenes[1].statements.total > 100)) console.error(describeMeasured(measured));
   assert.ok(scenes, 'scenes.js is in the report');
   assert.ok(scenes[1].statements.total > 100, `scenes.js statements: ${scenes[1].statements.total}`);
