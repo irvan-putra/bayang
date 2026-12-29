@@ -219,3 +219,39 @@ test('review: a picture that holds still for longer than deadMax is a dead beat'
   assert.match(r.stdout, /WARN {2}\d+\.\d+-\d+\.\d+s: \d+\.\ds with nothing new on screen \(deadMax 0\.2s\)/);
   assert.match(r.stdout, /dead beats: WARN \(1 stretch over 0\.2s\)/);
 });
+
+// The arc rules are loudness comparisons between acts, so the fixture's wav can be given a
+// level per window: the same piece then passes every rule, or fails every one.
+const arcPiece = (levels, peak = [1.4, 2.4]) => rendered({
+  frames: 48, fps: 12,
+  audioLevels: levels,
+  acts: [
+    { name: 'journey', role: 'journey', t0: 0, t1: 1.4 },
+    { name: 'peak', role: 'peak', t0: peak[0], t1: peak[1] },
+    { name: 'silence', role: 'silence', t0: 2.4, t1: 3.0 },
+    { name: 'gift', role: 'gift', t0: 3.0, t1: 3.6 },
+    { name: 'goodbye', role: 'goodbye', t0: 3.6, t1: 4 },
+  ],
+});
+
+test('review: every arc rule passes when each act carries the loudness its role asks for', () => {
+  const dir = arcPiece([[0, 1.4, 3000], [1.4, 2.4, 6000], [2.4, 3.0, 120], [3.0, 3.6, 12000], [3.6, 4, 400]]);
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /gift is the loudest act/);
+  assert.match(r.stdout, /PASS +gift p90 >= peak p90 \+ 1 dB/);
+  assert.match(r.stdout, /PASS +silence median <= peak median - 15 dB/);
+  assert.match(r.stdout, /PASS +goodbye decays/);
+  assert.match(r.stdout, /PASS +gift is held/);
+  assert.match(r.stdout, /story arc: PASS/);
+});
+
+test('review: every arc rule fails when the acts are the wrong way round', () => {
+  const dir = arcPiece([[0, 1.4, 12000], [1.4, 2.4, 300], [2.4, 3.0, 9000], [3.0, 3.6, 1000], [3.6, 4, 11000]], [0, 0.6]);
+  const r = tool('review.mjs', [dir]);
+  assert.match(r.stdout, /FAIL +gift is the loudest act/);
+  assert.match(r.stdout, /FAIL +gift p90 >= peak p90 \+ 1 dB/);
+  assert.match(r.stdout, /FAIL +silence median <= peak median - 15 dB/);
+  assert.match(r.stdout, /FAIL +goodbye decays/);
+  assert.match(r.stdout, /story arc: FAIL/);
+});

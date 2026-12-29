@@ -119,18 +119,19 @@ window.drawPanel = (k, scale) => {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   ctx = c.getContext('2d'); renderFrame(k / TIMELINE.fps, c);
 };
-function wavB64(sec) {
+function wavB64(sec, levels) {
   const SR = 48000, n = Math.round(sec * SR), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const ampAt = (t) => { const w = (levels || []).find(([a, b]) => t >= a && t < b); return w ? w[2] : 6000; };
   const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true);
   v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin(i / SR * 2 * Math.PI * 440) * 6000), true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin(i / SR * 2 * Math.PI * 440) * ampAt(i / SR)), true);
   let s = ''; const u = new Uint8Array(buf);
   for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
   return btoa(s);
 }
-window.renderAudioWav = async () => wavB64(TIMELINE.frames / TIMELINE.fps);
+window.renderAudioWav = async () => wavB64(TIMELINE.frames / TIMELINE.fps, ${JSON.stringify(o.audioLevels || null)});
 ${o.stems ? "window.renderAudioStems = async () => ({ music: wavB64(TIMELINE.frames / TIMELINE.fps), sfx: wavB64(TIMELINE.frames / TIMELINE.fps) });" : ''}
 </script>
 `;
