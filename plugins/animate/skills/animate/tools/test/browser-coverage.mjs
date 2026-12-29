@@ -21,6 +21,10 @@ export const BROWSER_REPORT = path.join(REPO, 'coverage', 'coverage-browser.json
 // istanbul's per-file coverage ({ s, f, b }) as the summary shape c8 writes
 export function summaryOf(coverage) {
   const count = (counts) => ({ covered: counts.filter((n) => n > 0).length, total: counts.length });
+  const shortBranches = Object.entries(coverage.branchMap || {})
+    .filter(([key]) => (coverage.b[key] || []).some((n) => n === 0))
+    .map(([, branch]) => branch.loc.start.line)
+    .sort((a, b) => a - b);
   const statements = count(Object.values(coverage.s));
   const functions = count(Object.values(coverage.f));
   const branches = count(Object.values(coverage.b).flat());
@@ -30,6 +34,7 @@ export function summaryOf(coverage) {
     branches: { ...branches, pct: pct(branches) },
     functions: { ...functions, pct: pct(functions) },
     lines: { ...statements, pct: pct(statements) },
+    shortBranches,
   };
 }
 
@@ -57,5 +62,9 @@ export function record(measured) {
     try { existing = JSON.parse(fs.readFileSync(BROWSER_REPORT, 'utf8')); } catch { existing = {}; }
   }
   fs.writeFileSync(BROWSER_REPORT, JSON.stringify({ ...existing, ...measured }, null, 1));
+  for (const [name, summary] of Object.entries(measured)) {
+    const short = (summary.shortBranches || []).length ? ` (short at lines ${summary.shortBranches.join(', ')})` : '';
+    console.log(`  ${path.basename(name)} ${summary.statements.covered}/${summary.statements.total} statements, ${summary.branches.covered}/${summary.branches.total} branches${short}`);
+  }
   return BROWSER_REPORT;
 }

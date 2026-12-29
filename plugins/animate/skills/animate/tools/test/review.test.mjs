@@ -833,3 +833,10 @@ test('review: a narration hit is measured to a later boundary when that one is n
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /hit "two" @ 0\.90s -> nearest cut 1\.00s \(f12\), \+1\.2 frames/);
 });
+
+test('review: a piece that declares an anchor but has no anchorAt on the page reports no anchor block', () => {
+  const dir = rendered({ timeline: { anchor: { t0: 0, t1: 0.5, x: 140, y: 300 } } });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /ANCHOR \(/);
+});
