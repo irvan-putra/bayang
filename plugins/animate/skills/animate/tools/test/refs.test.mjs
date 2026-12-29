@@ -49,3 +49,18 @@ test('refs: a folder is measured file by file, with points and accents', () => {
   assert.ok(fs.existsSync(path.join(dir, 'a.trim.png')));
   assert.ok(fs.existsSync(path.join(dir, 'b.trim.png')));
 });
+
+test('refs: a jpeg, a webp and a portrait picture are each read as what they are', () => {
+  const dir = tmp();
+  const jpg = path.join(dir, 'shot.jpg');
+  const webp = path.join(dir, 'shot.webp');
+  const tall = path.join(dir, 'tall.png');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=400x300', '-vf', 'drawbox=x=50:y=40:w=300:h=220:color=0xff3300@1:t=fill', '-frames:v', '1', jpg]).status, 0);
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=400x300', '-vf', 'drawbox=x=50:y=40:w=300:h=220:color=0xff3300@1:t=fill', '-frames:v', '1', webp]).status, 0);
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=300x400', '-vf', 'drawbox=x=40:y=50:w=220:h=300:color=0xff3300@1:t=fill', '-frames:v', '1', tall]).status, 0);
+  const r = tool(path.join('measure', 'refs.mjs'), [jpg, webp, tall]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /shot\.jpg: /);
+  assert.match(r.stdout, /shot\.webp: /);
+  assert.match(r.stdout, /tall\.png: .*, portrait\)/);
+});
