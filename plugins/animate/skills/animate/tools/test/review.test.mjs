@@ -154,3 +154,18 @@ test('review: a WebGL piece reopens on the GPU flags and an anchor that moves be
   assert.match(r.stdout, /ANCHOR \(0-0\.9s, target 140,300 \+-40px\): \d+\/\d+ frames on the spot/);
   assert.match(r.stdout, /frames absent/);
 });
+
+test('review: a landscape piece is judged without the portrait safe area', () => {
+  const dir = rendered({ width: 480, height: 270 });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /shot 1 \(open\): \d+ frames/);
+  assert.ok(fs.existsSync(path.join(dir, 'review', 'shot01-sheet.jpg')));
+});
+
+test('review: a piece with shape-morph bridges checks them against the 8th grid', () => {
+  const dir = rendered({ morphs: [0.25, 0.5] });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /MORPHS: 2 shape-morph bridges at 0\.25, 0\.5s, all centred on the 8th grid: PASS/);
+});
