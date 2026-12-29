@@ -43,3 +43,14 @@ test('gallery: --no-custom and an extra styles folder add tiles in the skill ord
   const names = r.stdout.match(/^gallery \S+ (.*)$/m)[1].split(', ');
   assert.equal(names.filter((n) => n === 'cut-paper').length, 1, 'a style given twice is one tile');
 });
+
+test('gallery: an extra styles folder is read, a missing one skipped, and unknown names sort last by name', () => {
+  const extra = tmp();
+  sample(extra, 'zeta-style');
+  sample(extra, 'alpha-style');
+  const out = path.join(tmp(), 'gallery.png');
+  const r = tool('gallery.mjs', [out, extra, path.join(extra, 'not-there')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(isPng(out));
+  assert.match(r.stdout, /isometric, alpha-style, zeta-style, custom$/m, 'the known styles first, then the unknown ones by name');
+});
