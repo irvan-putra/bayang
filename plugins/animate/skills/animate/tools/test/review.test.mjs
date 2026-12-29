@@ -358,3 +358,30 @@ test('review: a stage with a counter and an ignored patch is measured, not guess
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /DEAD BEATS|dead beat/i);
 });
+
+// The format cards fail on the pieces that do not keep their grammar: no rush, no payoff
+// act, cuts off the grid. The card is still printed with its count, and the pass carries on.
+test('review: an F4 card with no rush and no payoff act fails its own grammar', () => {
+  const dir = rendered({ frames: 36, fps: 12, format: 'F4' });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /rush: 0 cuts one beat apart/);
+  assert.match(r.stdout, /falls in the payoff act -/);
+  assert.match(r.stdout, /format F4: FAIL/);
+});
+
+test('review: an F2 card with no payoff act names the gap instead of guessing', () => {
+  const dir = rendered({ frames: 36, fps: 12, format: 'F2' });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /FORMAT F2 \(fixed-stage chronology\)/);
+  assert.match(r.stdout, /falls in the payoff act -/);
+  assert.match(r.stdout, /format F2: FAIL/);
+});
+
+test('review: a piece whose loudness never drops reports no silence before the payoff', () => {
+  const dir = rendered({ frames: 36, fps: 12, audioLevels: [[0, 3, 4000]] });
+  const r = tool('review.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /silence before it: 0\.0s at <= -40 dBFS in the 2s before/);
+});
