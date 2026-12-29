@@ -31,6 +31,7 @@ import { GPU_ARGS, gpuReport } from './gpu.mjs';
 import { textCheck, printTextCheck } from './textcheck.mjs';
 import { loadChromium } from './browser.mjs';
 import { loadPageScript } from './page-script.mjs';
+import { startCoverage, writeCoverage } from './coverage.mjs';
 
 const chromium = loadChromium();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +62,7 @@ const refPath = (n) => {
 const PAGE_URL = pathToFileURL(path.join(ROOT, 'index.html')).href + '?export=1' + (FORMAT ? `&format=${encodeURIComponent(FORMAT)}` : '');
 let browser = await chromium.launch();
 let page = await browser.newPage();
+await startCoverage(page);
 await page.goto(PAGE_URL);
 await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
 // WebGL pieces (TIMELINE.gpu) re-open on the real GPU: the anchor pass renders hundreds of frames
@@ -68,6 +70,7 @@ if (await page.evaluate(() => !!window.TIMELINE.gpu)) {
   await browser.close();
   browser = await chromium.launch({ args: GPU_ARGS });
   page = await browser.newPage();
+  await startCoverage(page);
   await gpuReport(page);
   await page.goto(PAGE_URL);
   await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
@@ -75,6 +78,7 @@ if (await page.evaluate(() => !!window.TIMELINE.gpu)) {
 await loadPageScript(page, path.join(HERE, 'page', 'review.js'));
 const info = await page.evaluate(() => window.REVIEW.info());
 const TXT = await textCheck(page, { safe: info.T.height > info.T.width ? info.T.safe || PIECE.review?.safe || { top: 240, bottom: 420, right: 140 } : null });
+await writeCoverage(page, 'review');
 await browser.close();
 const { T } = info;
 // another format than the main one: its own frames, render and review folder - the same

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { tmp } from './helpers.mjs';
-import { startCoverage, writeCoverage } from '../coverage.mjs';
+import { startCoverage, writeCoverage, mergePerTool } from '../coverage.mjs';
 
 function stubPage(entries) {
   const calls = [];
@@ -26,39 +27,178 @@ test('coverage: the page starts coverage without resetting on navigation', async
   assert.deepEqual(page.calls[0], ['start', { resetOnNavigation: false }]);
 });
 
-test('coverage: only file:// scripts are counted, and the report is written where COVERAGE_OUT says', async () => {
+test('coverage: only file:// scripts under the given roots are counted, and the report goes where COVERAGE_OUT says', async () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  const measured = path.join(dir, 'scenes.js');
+  fs.writeFileSync(measured, 'export const a = 1;\nexport const b = 2;\n');
+  const outside = path.join(tmp(), 'other.js');
+  fs.writeFileSync(outside, 'export const c = 3;\n');
   const out = path.join(tmp(), 'browser.json');
+  const whole = (file) => [{
+    functionName: '',
+    isBlockCoverage: true,
+    ranges: [{ startOffset: 0, endOffset: fs.readFileSync(file, 'utf8').length, count: 1 }],
+  }];
   const page = stubPage([
-    entry('file:///piece/pieces/grow/src/scenes.js', [[1], [0], [3]]),
-    entry('https://cdn.example/x.js', [[1]]),
-    entry('', [[1]]),
-    entry('file:///piece/pieces/grow/src/score.js', [[0]]),
+    { url: `file://${measured}`, functions: whole(measured) },
+    { url: 'https://cdn.example/x.js', functions: whole(measured) },
+    { url: '', functions: whole(measured) },
+    { url: `file://${outside}`, functions: whole(outside) },
   ]);
   const before = process.env.COVERAGE_OUT;
   process.env.COVERAGE_OUT = out;
   try {
-    await writeCoverage(page, 'still');
+    await writeCoverage(page, 'still', [dir]);
   } finally {
     if (before === undefined) delete process.env.COVERAGE_OUT; else process.env.COVERAGE_OUT = before;
   }
   const doc = JSON.parse(fs.readFileSync(out, 'utf8'));
-  assert.deepEqual(doc.files.map((f) => f.file).sort(), ['src/scenes.js', 'src/score.js']);
-  const scenes = doc.files.find((f) => f.file === 'src/scenes.js');
-  assert.deepEqual({ covered: scenes.covered, total: scenes.total }, { covered: 2, total: 3 });
-  assert.equal(doc.files.find((f) => f.file === 'src/score.js').covered, 0);
+  assert.deepEqual(Object.keys(doc), [measured]);
+  assert.ok(doc[measured].statements.total > 0, 'the script has statements');
+  assert.equal(doc[measured].statements.covered, doc[measured].statements.total);
 });
 
 test('coverage: a second run keeps the larger count per file', async () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  const measured = path.join(dir, 'a.js');
+  fs.writeFileSync(measured, 'export const a = 1;\nexport const b = 2;\n');
+  const length = fs.readFileSync(measured, 'utf8').length;
   const out = path.join(tmp(), 'browser.json');
   const before = process.env.COVERAGE_OUT;
   process.env.COVERAGE_OUT = out;
   try {
-    await writeCoverage(stubPage([entry('file:///p/one/a.js', [[1], [1]])]), 'first');
-    await writeCoverage(stubPage([entry('file:///p/one/a.js', [[1], [0], [0]])]), 'second');
+    await writeCoverage(stubPage([{
+      url: `file://${measured}`,
+      functions: [{ functionName: '', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: length, count: 1 }] }],
+    }]), 'first', [dir]);
+    await writeCoverage(stubPage([{
+      url: `file://${measured}`,
+      functions: [{ functionName: '', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: length, count: 0 }] }],
+    }]), 'second', [dir]);
   } finally {
     if (before === undefined) delete process.env.COVERAGE_OUT; else process.env.COVERAGE_OUT = before;
   }
   const doc = JSON.parse(fs.readFileSync(out, 'utf8'));
-  const a = doc.files.find((f) => f.file === 'one/a.js');
-  assert.deepEqual({ covered: a.covered, total: a.total }, { covered: 2, total: 3 });
+  assert.equal(doc[measured].statements.covered, doc[measured].statements.total);
+});
+
+test('coverage: every per-tool report is folded into the one the gate reads, and removed', async () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  const report = path.join(tmp(), 'coverage-browser.json');
+  const script = '/piece/pieces/grow/src/scenes.js';
+  const measure = (covered, total) => ({ covered, total, pct: Math.round((10000 * covered) / total) / 100 });
+  fs.writeFileSync(path.join(dir, 'coverage-browser-still.json'), JSON.stringify({
+    [script]: { statements: measure(1, 4), branches: measure(0, 2), functions: measure(1, 2), lines: measure(1, 4) },
+  }));
+  fs.writeFileSync(path.join(dir, 'coverage-browser-review.json'), JSON.stringify({
+    [script]: { statements: measure(3, 4), branches: measure(2, 2), functions: measure(1, 2), lines: measure(3, 4) },
+  }));
+  const before = process.env.BROWSER_REPORT;
+  process.env.BROWSER_REPORT = report;
+  let result;
+  try {
+    result = mergePerTool([dir]);
+  } finally {
+    if (before === undefined) delete process.env.BROWSER_REPORT; else process.env.BROWSER_REPORT = before;
+  }
+  const doc = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.equal(result.read.length, 2);
+  assert.deepEqual(doc[script].statements, { covered: 3, total: 4, pct: 75 });
+  assert.deepEqual(doc[script].branches, { covered: 2, total: 2, pct: 100 });
+  assert.deepEqual(fs.readdirSync(dir), [], 'the folded reports are removed');
+});
+
+test('coverage: the tests themselves are not measured, even from the tools tree', async () => {
+  const dir = tmp();
+  const tests = path.join(dir, 'test');
+  fs.mkdirSync(tests, { recursive: true });
+  const harness = path.join(tests, 'harness.js');
+  fs.writeFileSync(harness, 'export const a = 1;\n');
+  const out = path.join(tmp(), 'browser.json');
+  const before = process.env.COVERAGE_OUT;
+  process.env.COVERAGE_OUT = out;
+  try {
+    await writeCoverage(stubPage([{
+      url: `file://${harness}`,
+      functions: [{ functionName: '', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: 16, count: 1 }] }],
+    }]), 'harness', [dir]);
+  } finally {
+    if (before === undefined) delete process.env.COVERAGE_OUT; else process.env.COVERAGE_OUT = before;
+  }
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(out, 'utf8'))), []);
+});
+
+test('coverage: a report that will not parse is treated as empty, not a crash', async () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  const report = path.join(tmp(), 'coverage-browser.json');
+  fs.writeFileSync(report, 'not json');
+  fs.writeFileSync(path.join(dir, 'coverage-browser-still.json'), JSON.stringify({
+    '/piece/a.js': {
+      statements: { covered: 1, total: 2, pct: 50 },
+      branches: { covered: 0, total: 0, pct: 100 },
+      functions: { covered: 1, total: 1, pct: 100 },
+      lines: { covered: 1, total: 2, pct: 50 },
+    },
+  }));
+  const before = process.env.BROWSER_REPORT;
+  process.env.BROWSER_REPORT = report;
+  try {
+    mergePerTool([dir, path.join(tmp(), 'missing')]);
+  } finally {
+    if (before === undefined) delete process.env.BROWSER_REPORT; else process.env.BROWSER_REPORT = before;
+  }
+  const doc = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.deepEqual(doc['/piece/a.js'].statements, { covered: 1, total: 2, pct: 50 });
+});
+
+test('coverage: running the module folds the reports and names them', () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  const report = path.join(tmp(), 'coverage-browser.json');
+  fs.writeFileSync(path.join(dir, 'coverage-browser-review.json'), JSON.stringify({
+    '/piece/b.js': {
+      statements: { covered: 2, total: 2, pct: 100 },
+      branches: { covered: 1, total: 1, pct: 100 },
+      functions: { covered: 1, total: 1, pct: 100 },
+      lines: { covered: 2, total: 2, pct: 100 },
+    },
+  }));
+  const run = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'coverage.mjs'), dir], {
+    encoding: 'utf8',
+    env: { ...process.env, BROWSER_REPORT: report },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /folded 1 per-tool report/);
+  assert.match(run.stdout, /coverage-browser-review\.json/);
+  assert.ok(JSON.parse(fs.readFileSync(report, 'utf8'))['/piece/b.js']);
+});
+
+test('coverage: a measure missing from one report keeps the other report\'s figures', async () => {
+  const dir = tmp();
+  fs.mkdirSync(dir, { recursive: true });
+  const report = path.join(tmp(), 'coverage-browser.json');
+  const script = '/piece/c.js';
+  fs.writeFileSync(path.join(dir, 'coverage-browser-still.json'), JSON.stringify({
+    [script]: { statements: { covered: 1, total: 2, pct: 50 } },
+  }));
+  fs.writeFileSync(path.join(dir, 'coverage-browser-review.json'), JSON.stringify({
+    [script]: {
+      statements: { covered: 2, total: 2, pct: 100 },
+      branches: { covered: 1, total: 1, pct: 100 },
+    },
+  }));
+  const before = process.env.BROWSER_REPORT;
+  process.env.BROWSER_REPORT = report;
+  try {
+    mergePerTool([dir]);
+  } finally {
+    if (before === undefined) delete process.env.BROWSER_REPORT; else process.env.BROWSER_REPORT = before;
+  }
+  const doc = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.deepEqual(doc[script].statements, { covered: 2, total: 2, pct: 100 });
+  assert.deepEqual(doc[script].branches, { covered: 1, total: 1, pct: 100 });
 });

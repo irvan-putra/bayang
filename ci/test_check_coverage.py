@@ -42,9 +42,36 @@ def run(tmp, text):
     if text is not None:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
+    environment = dict(os.environ, COVERAGE_ROOT=tmp)
     return subprocess.run(
-        [sys.executable, GATE, "--report", path], capture_output=True, text=True
+        [sys.executable, GATE, "--report", path],
+        capture_output=True,
+        text=True,
+        env=environment,
     )
+
+
+class UnreadBrowserReportTest(unittest.TestCase):
+    """A per-tool browser report nothing folded in is a figure the gate cannot see."""
+
+    def test_an_unread_browser_report_fails_the_gate(self):
+        files = {"tools/export.mjs": all_at(10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "coverage-browser-review.json"), "w", encoding="utf-8") as handle:
+                handle.write("{}")
+            result = run(tmp, report(files, all_at(10)))
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("coverage-browser-review.json", result.stdout)
+            self.assertIn("nothing folded it in", result.stdout)
+            self.assertNotIn("PASSED", result.stdout)
+
+    def test_no_stray_report_leaves_the_gate_alone(self):
+        files = {"tools/export.mjs": all_at(10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "coverage-browser.json"), "w", encoding="utf-8") as handle:
+                handle.write("{}")
+            result = run(tmp, report(files, all_at(10)))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
 
 class GateTest(unittest.TestCase):

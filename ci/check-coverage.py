@@ -124,6 +124,20 @@ def gate(report_path, max_short):
         entries, totals, os.path.join(os.path.dirname(report_path), BROWSER_REPORT)
     )
 
+    # A per-tool report that nothing folded in is a figure written where the gate
+    # does not read: the merge step removes each one as it folds it, so anything
+    # still here was written by a tool and never consumed.
+    root = os.environ.get("COVERAGE_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    unread = sorted(os.path.join(root, name) for name in os.listdir(root) if name.startswith("coverage-browser-") and name.endswith(".json"))
+    if unread:
+        for name in unread:
+            print("coverage gate: %s was written but nothing folded it in" % name)
+        print(
+            "coverage gate: FAILED - %d report(s) unread; run tools/coverage.mjs to fold them"
+            % len(unread)
+        )
+        return 1
+
     short = []
     for name in sorted(entries):
         for measure in MEASURES:

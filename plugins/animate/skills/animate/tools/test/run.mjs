@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { HERE } from './helpers.mjs';
+import { mergePerTool } from '../coverage.mjs';
 
 const mux = spawnSync(process.execPath, [path.join(HERE, 'mux-audio-length.test.mjs')], { stdio: 'inherit' });
 if (mux.status !== 0) process.exitCode = mux.status ?? 1;
@@ -17,3 +18,7 @@ for (const name of [
 ]) {
   await import(`./${name}.test.mjs`);
 }
+
+// Every tool that drove a browser wrote its own report; fold them into the one
+// the gate reads, so no figure ends up written where nothing looks for it.
+mergePerTool();
