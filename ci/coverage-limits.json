@@ -1,0 +1,22 @@
+{
+  "limits": [
+    {
+      "file": "plugins/animate/skills/animate/tools/compare.mjs",
+      "measure": "functions",
+      "why": "the one uncovered function is the callback passed to page.evaluate at line 33, (o) => window.COMPARE.build(o). It runs in the browser, so node's V8 coverage sees the function expression and never the call, and no test in node can invoke it.",
+      "proof": "the behaviour is measured where it runs: page/compare.js reads 82/82 statements, 33/33 branches and 6/6 functions in coverage/coverage-browser.json."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/textcheck.mjs",
+      "measure": "functions",
+      "why": "the one uncovered function is the callback passed to page.evaluate at line 19, ({ every, safe }) => window.TEXTCHECK.run({ every, safe }). It runs in the browser, so node's V8 coverage sees the function expression and never the call, and no test in node can invoke it.",
+      "proof": "the behaviour is measured where it runs: page/textcheck.js reads 75/75 statements, 73/79 branches and 9/9 functions in coverage/coverage-browser.json."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/tile.mjs",
+      "measure": "functions",
+      "why": "the one uncovered function is the predicate passed to waitForFunction at line 26, () => window.TIMELINE && window.renderFrame. Playwright requires a function there and runs it in the browser, so node's V8 coverage sees the expression and never the call; it cannot move into the page script without changing what waitForFunction is given.",
+      "proof": "the grid the predicate waits for is measured where it runs: page/tile.js reads 40/40 statements, 4/6 branches and 1/1 functions in coverage/coverage-browser.json."
+    }
+  ]
+}

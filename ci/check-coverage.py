@@ -24,6 +24,7 @@ DEFAULT_REPORT = os.path.join("coverage", "coverage-summary.json")
 # tools/test/pieces.test.mjs measures it there and writes this file; when it is
 # present its figures replace the node ones for the files it names.
 BROWSER_REPORT = "coverage-browser.json"
+LIMITS = "coverage-limits.json"
 
 
 def load(path):
@@ -92,6 +93,39 @@ def percent(covered, total):
     return "%6.2f%%" % (100.0 * covered / total)
 
 
+def load_limits(path):
+    """The accepted gaps: every one of them named, with why it cannot be covered and its proof.
+
+    A limits file is where an honest exclusion turns into a silent one, so it is
+    read strictly: an entry without a why or a proof is an error, not a gap that
+    quietly passes.
+    """
+    if not os.path.exists(path):
+        return {}
+    with open(path, "r", encoding="utf-8") as handle:
+        document = json.load(handle)
+    limits = {}
+    for entry in document.get("limits", []):
+        missing = [key for key in ("file", "measure", "why", "proof") if not entry.get(key)]
+        if missing:
+            raise ValueError(
+                "%s: an entry for %s is missing %s"
+                % (path, entry.get("file", "?"), ", ".join(missing))
+            )
+        if entry["measure"] not in MEASURES:
+            raise ValueError(
+                "%s: %s names measure %r, which is not one of %s"
+                % (path, entry["file"], entry["measure"], ", ".join(MEASURES))
+            )
+        limits[(entry["file"], entry["measure"])] = entry
+    return limits
+
+
+def matches(name, file):
+    """A report names an absolute path; a limits entry names the repo-relative one."""
+    return name == file or name.endswith(os.sep + file)
+
+
 def gate(report_path, max_short):
     if not os.path.exists(report_path):
         print("coverage gate: no report at %s" % report_path, file=sys.stderr)
@@ -138,12 +172,34 @@ def gate(report_path, max_short):
         )
         return 1
 
+    limits_path = os.environ.get("COVERAGE_LIMITS") or os.path.join(root, "ci", LIMITS)
+    try:
+        limits = load_limits(limits_path)
+    except (OSError, json.JSONDecodeError, ValueError) as error:
+        print("coverage gate: %s is not a usable limits file: %s" % (limits_path, error), file=sys.stderr)
+        print("coverage gate: FAILED - a limits file that cannot be read hides every gap it names", file=sys.stderr)
+        return 2
+
     short = []
+    accepted = []
     for name in sorted(entries):
         for measure in MEASURES:
             covered, total = entries[name].get(measure, (0, 0))
-            if total and covered < total:
+            if not total or covered >= total:
+                continue
+            entry = next((e for (f, m), e in limits.items() if m == measure and matches(name, f)), None)
+            if entry:
+                accepted.append((name, measure, covered, total, entry))
+            else:
                 short.append((name, measure, covered, total))
+
+    # An entry whose figure is whole now is a stale exclusion, and a stale
+    # exclusion reads as a gap that is still open when it is not.
+    stale = [
+        entry
+        for (file, measure), entry in limits.items()
+        if not any(matches(name, file) and m == measure for name, m, _, _, _ in accepted)
+    ]
 
     print("measured files (%d)" % len(entries))
     for name in from_browser:
@@ -156,8 +212,39 @@ def gate(report_path, max_short):
         )
     print()
 
+    # Printed on every run, green or red: an accepted gap nobody sees is a gap.
+    for name, measure, covered, total, entry in accepted:
+        print(
+            "accepted gap: %-11s %d of %d   %s"
+            % (measure.lower(), covered, total, name)
+        )
+        print("  why:   %s" % entry["why"])
+        print("  proof: %s" % entry["proof"])
+    if accepted:
+        print()
+
+    for entry in stale:
+        print(
+            "coverage gate: %s %s is listed in %s but is at 100 now; remove the entry"
+            % (entry["file"], entry["measure"], os.path.basename(limits_path))
+        )
+    if stale:
+        print(
+            "coverage gate: FAILED - %d stale limit%s; an exclusion that is no longer needed "
+            "must not stay in the file" % (len(stale), "" if len(stale) == 1 else "s")
+        )
+        return 1
+
     if not short:
-        print("coverage gate: PASSED - every file is at 100 on every measure")
+        print(
+            "coverage gate: PASSED - every file is at 100 on every measure"
+            + (
+                " (%d accepted gap%s listed and printed above)"
+                % (len(accepted), "" if len(accepted) == 1 else "s")
+                if accepted
+                else ""
+            )
+        )
         return 0
 
     print(

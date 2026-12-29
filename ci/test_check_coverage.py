@@ -37,12 +37,18 @@ def all_at(value):
     return {name: (value, value) for name in MEASURES}
 
 
-def run(tmp, text):
+def run(tmp, text, limits=None):
     path = os.path.join(tmp, "coverage-summary.json")
     if text is not None:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
     environment = dict(os.environ, COVERAGE_ROOT=tmp)
+    if limits is not None:
+        directory = os.path.join(tmp, "ci")
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "coverage-limits.json"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"limits": limits}))
+        environment["COVERAGE_LIMITS"] = os.path.join(directory, "coverage-limits.json")
     return subprocess.run(
         [sys.executable, GATE, "--report", path],
         capture_output=True,
@@ -72,6 +78,56 @@ class UnreadBrowserReportTest(unittest.TestCase):
                 handle.write("{}")
             result = run(tmp, report(files, all_at(10)))
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+
+class LimitsTest(unittest.TestCase):
+    """An accepted gap is a named exclusion with a why and a proof, printed every run."""
+
+    entry = {
+        "file": "tools/compare.mjs",
+        "measure": "functions",
+        "why": "the callback runs in the browser, so node sees the expression and never the call",
+        "proof": "page/compare.js reads 82/82 statements and 6/6 functions in the browser report",
+    }
+
+    def test_an_accepted_gap_passes_and_is_printed_with_its_why_and_proof(self):
+        files = {"tools/compare.mjs": {**all_at(10), "functions": (3, 4)}}
+        total = {**all_at(10), "functions": (3, 4)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total), [self.entry])
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("accepted gap", result.stdout)
+            self.assertIn("functions   3 of 4", result.stdout)
+            self.assertIn(self.entry["why"], result.stdout)
+            self.assertIn(self.entry["proof"], result.stdout)
+            self.assertIn("PASSED", result.stdout)
+
+    def test_a_gap_that_is_not_listed_still_fails(self):
+        files = {"tools/tile.mjs": {**all_at(10), "functions": (1, 2)}}
+        total = {**all_at(10), "functions": (1, 2)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total), [])
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("tools/tile.mjs", result.stdout)
+            self.assertNotIn("accepted gap", result.stdout)
+
+    def test_a_limit_that_is_no_longer_needed_fails_and_names_itself(self):
+        files = {"tools/compare.mjs": all_at(10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, all_at(10)), [self.entry])
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("is at 100 now", result.stdout)
+            self.assertIn("stale limit", result.stdout)
+            self.assertNotIn("PASSED", result.stdout)
+
+    def test_an_entry_without_a_why_is_a_failed_gate(self):
+        files = {"tools/compare.mjs": {**all_at(10), "functions": (3, 4)}}
+        total = {**all_at(10), "functions": (3, 4)}
+        broken = {key: value for key, value in self.entry.items() if key != "why"}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(tmp, report(files, total), [broken])
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn("missing why", result.stderr)
 
 
 class GateTest(unittest.TestCase):
