@@ -12,7 +12,7 @@ if (mux.status !== 0) process.exitCode = mux.status ?? 1;
 
 for (const name of [
   'beats', 'browser', 'build', 'capture', 'compare', 'coverage', 'framehash', 'gallery',
-  'export', 'gpu', 'grow', 'page', 'pieces', 'refs', 'review', 'still', 'storyboard',
+  'export', 'gpu', 'grow', 'page', 'page-review', 'pieces', 'refs', 'review', 'still', 'storyboard',
   'textcheck', 'tile', 'voice',
 ]) {
   await import(`./${name}.test.mjs`);

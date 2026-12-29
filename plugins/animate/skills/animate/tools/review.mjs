@@ -30,8 +30,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GPU_ARGS, gpuReport } from './gpu.mjs';
 import { textCheck, printTextCheck } from './textcheck.mjs';
 import { loadChromium } from './browser.mjs';
+import { loadPageScript } from './page-script.mjs';
 
 const chromium = loadChromium();
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const REPO = process.cwd();   // reference images resolve from where you run the tool
 if (!process.argv[2]) { console.error('usage: node tools/review.mjs pieces/<name>'); process.exit(2); }
@@ -70,25 +72,8 @@ if (await page.evaluate(() => !!window.TIMELINE.gpu)) {
   await page.goto(PAGE_URL);
   await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
 }
-const info = await page.evaluate(() => {
-  const T = window.TIMELINE;
-  // protagonist screen position per frame; renderFrame first so camera state is current
-  let anchor = null;
-  if (T.anchor && typeof window.anchorAt === 'function') {
-    anchor = [];
-    for (let f = Math.round(T.anchor.t0 * T.fps); f < Math.round(T.anchor.t1 * T.fps); f++) {
-      window.renderFrame(f / T.fps);
-      const p = window.anchorAt(f / T.fps);
-      anchor.push(p == null ? null : Array.isArray(p) ? p : [p.x, p.y]);
-    }
-  }
-  return {
-    T,
-    anchor,
-    shotOf: Array.from({ length: T.frames }, (_, f) => shotAtFrame(f).id),
-    cutFrames: T.cuts.map((c) => { let f = 0; while (f < T.frames && !past(f / T.fps, c)) f++; return f; }),
-  };
-});
+await loadPageScript(page, path.join(HERE, 'page', 'review.js'));
+const info = await page.evaluate(() => window.REVIEW.info());
 const TXT = await textCheck(page, { safe: info.T.height > info.T.width ? info.T.safe || PIECE.review?.safe || { top: 240, bottom: 420, right: 140 } : null });
 await browser.close();
 const { T } = info;
