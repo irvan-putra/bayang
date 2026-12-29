@@ -293,3 +293,31 @@ test('export: a piece with no wav renderer muxes the picture alone', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'renders', 'final.mp4')));
 });
+
+test('export: a page that logs an error has it printed', () => {
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12, consoleError: true });
+  const r = tool('export.mjs', [dir, '--no-audio', '--no-mux', '--from', '0', '--to', '1']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /console: bad pixel at \d+/);
+});
+
+test('export: a voice-over with no music level is mixed at the -14 dB default', () => {
+  const dir = smallPiece();
+  fs.mkdirSync(path.join(dir, 'voice'), { recursive: true });
+  wav(path.join(dir, 'voice', 'voice.wav'), 1);
+  fs.writeFileSync(path.join(dir, 'piece.json'), JSON.stringify({ voice: { file: 'voice/voice.wav' } }));
+  const r = tool('export.mjs', [dir, '--no-mux']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /voice: voice\.wav over the score at -14 dB/);
+});
+
+test('export: a landscape piece burns its captions with the landscape margins', () => {
+  const dir = piece(path.join(tmp(), 'p'), {
+    width: 480, height: 270, frames: 12, fps: 12,
+    narration: [{ t0: 0, t1: 0.5, text: 'A tiny seed.' }, { t0: 0.5, t1: 1, text: 'It grows.' }],
+  });
+  const r = tool('export.mjs', [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'renders', 'final-captions.mp4')));
+  assert.match(r.stdout, /\(narration preview\)/);
+});

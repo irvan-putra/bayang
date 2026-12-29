@@ -113,6 +113,7 @@ function renderFrame(t, canvas) {
   g.fillText('frame ' + Math.round(t * TIMELINE.fps), 24, 220);
 
   ${o.consoleNoise ? "console.log('drawing ' + Math.round(t * TIMELINE.fps));" : ''}
+  ${o.consoleError ? "console.error('bad pixel at ' + Math.round(t * TIMELINE.fps));" : ''}
   ${o.offFrameText ? "g.fillText('off the edge', W - 4, 260);" : ''}
   ${o.overlapText ? "g.fillText('same words', 24, 300); g.fillText('same words', 26, 301);" : ''}
 }
