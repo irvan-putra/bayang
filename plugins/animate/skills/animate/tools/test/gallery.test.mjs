@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { isPng, pngSize, tmp, tool } from './helpers.mjs';
+import { SKILL, isPng, pngSize, tmp, tool } from './helpers.mjs';
 
 const sample = (dir, name) => {
   fs.mkdirSync(path.join(dir, name), { recursive: true });
@@ -53,4 +53,18 @@ test('gallery: an extra styles folder is read, a missing one skipped, and unknow
   assert.equal(r.status, 0, r.stderr);
   assert.ok(isPng(out));
   assert.match(r.stdout, /isometric, alpha-style, zeta-style, custom$/m, 'the known styles first, then the unknown ones by name');
+});
+
+test('gallery: --styles reads that folder instead, and a folder with no samples stops with a plain message', () => {
+  const mine = tmp();
+  sample(mine, 'my-own-look');
+  const out = path.join(tmp(), 'gallery.png');
+  const r = tool('gallery.mjs', [out, '--styles', mine]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^gallery \S*gallery\.png my-own-look, custom$/m, 'only the folder given, not the skill styles');
+
+  const empty = tmp();
+  const none = tool('gallery.mjs', [path.join(tmp(), 'g.png'), '--styles', empty]);
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /no styles\/\*\/sample\.png found/);
 });
