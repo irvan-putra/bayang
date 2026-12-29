@@ -50,7 +50,7 @@
       "file": "plugins/animate/skills/animate/tools/review.mjs",
       "measure": "branches",
       "location": 159,
-      "why": "the arm is the minus sign in the cut row's frame error. err is the first frame at or past the cut minus the nominal frame, and the first frame at or past a time is never before it, so err is never negative and the '-' cannot appear. A test cannot produce a negative value the arithmetic forbids.",
+      "why": "the arm is the minus sign in the cut row's frame error. err is the first frame at or past the cut minus the nominal frame, and the first frame at or past a time is never before it, so err is never negative in exact arithmetic and the '-' cannot appear. A test cannot produce a negative value the arithmetic forbids; the one way it could go negative is a float rounding at a cut landing exactly on a frame boundary, which no test can arrange deliberately, and that is why this is a located entry rather than a whole measure.",
       "proof": "review.mjs line 155: const fc = info.cutFrames[i], nominal = c * T.fps, err = fc - nominal, where cutFrames counts frames forward with past(f / T.fps, c), so fc / T.fps >= c and err >= 0."
     },
     {
