@@ -255,3 +255,53 @@ test('review: every arc rule fails when the acts are the wrong way round', () =>
   assert.match(r.stdout, /FAIL +goodbye decays/);
   assert.match(r.stdout, /story arc: FAIL/);
 });
+
+// a stand-in ffmpeg that does the real work for every call but one: a call whose
+// output file ends with `suffix` fails, so one step can fail while the rest of the
+// pass still has real frames to read
+const fakeFfmpegFailing = (suffix) => {
+  const dir = tmp('fake-ffmpeg-');
+  // the real one, from the PATH this test inherited (never the stand-in itself)
+  const real = process.env.PATH.split(':').map((d) => path.join(d, 'ffmpeg')).find((f) => fs.existsSync(f) && !f.startsWith(dir));
+  assert.ok(real, 'a real ffmpeg on PATH');
+  fs.writeFileSync(path.join(dir, 'ffmpeg'), `#!/bin/sh
+for a in "$@"; do last="$a"; done
+case "$last" in
+  *${suffix}) exit 1;;
+esac
+exec ${real} "$@"
+`, { mode: 0o755 });
+  return { PATH: dir + ':' + process.env.PATH };
+};
+
+test('review: a contact sheet that cannot be drawn stops the pass', () => {
+  const dir = rendered();
+  const r = tool('review.mjs', [dir], { env: fakeFfmpegFailing('-sheet.jpg') });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sheet failed for shot 1/);
+});
+
+test('review: a side-by-side that cannot be drawn stops the pass', () => {
+  const ref = path.join(tmp(), 'reference.png');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x334455:s=200x360', '-frames:v', '1', ref]).status, 0);
+  const refsDir = path.join(REPO, 'references');
+  const hadRefs = fs.existsSync(refsDir);
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12, meta: { review: { refs: { 1: [ref] } } } });
+  assert.equal(tool('export.mjs', [dir]).status, 0);
+  try {
+    const r = tool('review.mjs', [dir], { env: fakeFfmpegFailing('-vs-ref.jpg') });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /side-by-side failed for shot 1/);
+  } finally {
+    if (!hadRefs) fs.rmSync(refsDir, { recursive: true, force: true });
+    else fs.rmSync(path.join(refsDir, '_review', path.basename(dir)), { recursive: true, force: true });
+  }
+});
+
+test('review: the phone sheet failing is reported, and the rest of the pass still runs', () => {
+  const dir = rendered();
+  const r = tool('review.mjs', [dir], { env: fakeFfmpegFailing('phone.jpg') });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /phone sheet failed/);
+});
+
