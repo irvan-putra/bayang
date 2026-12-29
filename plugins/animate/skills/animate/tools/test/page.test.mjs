@@ -217,8 +217,8 @@ test('page/textcheck.js: cut-off words, overlaps and the safe zone, with decorat
 <script>
 "use strict";
 const TIMELINE = { width: 270, height: 480, fps: 12, frames: 24, safe: { top: 40, bottom: 60, right: 30 },
-  shots: [{ t0: 0, t1: 1 }, { t0: 1, t1: 2 }] };
-const BRIDGES = [{ tc: 0.5, d: 0.6 }];
+  shots: [{ t0: 0, t1: 1 }, { t0: 1, t1: 3 }] };
+const BRIDGES = [{ tc: 0.5 }];   // no d: the default tolerance
 function renderFrame(t, canvas) {
   const c = canvas || document.getElementById('c'), g = c.getContext('2d');
   g.fillStyle = '#101010'; g.fillRect(0, 0, 270, 480);
@@ -268,6 +268,42 @@ window.TIMELINE = TIMELINE;
   const summary = measured[path.join(PAGE_DIR, 'textcheck.js')];
   assert.ok(summary, 'textcheck.js was measured');
   assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+});
+
+test('page/textcheck.js: a piece with no shots and no bridges is checked the same way', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  const dir = tmp('bayang-textcheck-bare-');
+  const html = `<!doctype html><meta charset="utf-8"><canvas id="c" width="270" height="480"></canvas>
+<script>
+"use strict";
+const TIMELINE = { width: 270, height: 480, fps: 12, frames: 24 };
+function renderFrame(t, canvas) {
+  const c = canvas || document.getElementById('c'), g = c.getContext('2d');
+  g.fillStyle = '#101010'; g.fillRect(0, 0, 270, 480);
+  g.font = '18px sans-serif'; g.fillStyle = '#fff';
+  g.fillText('a single shot with no bridge list at all', 240, 200);
+}
+window.renderFrame = renderFrame;
+window.TIMELINE = TIMELINE;
+</script>`;
+  fs.writeFileSync(path.join(dir, 'probe.html'), html);
+  await page.goto(pathToFileURL(path.join(dir, 'probe.html')).href);
+  await page.evaluate(() => document.fonts.ready);
+  await loadPageScript(page, path.join(PAGE_DIR, 'textcheck.js'));
+  const res = await page.evaluate(() => window.TEXTCHECK.run({ every: 1, safe: { top: 0, bottom: 0, right: 0 } }));
+  const entries = await page.coverage.stopJSCoverage();
+  await browser.close();
+  const measured = await convert(entries, [path.join(PAGE_DIR, 'textcheck.js')]);
+  record(measured);
+
+  assert.deepEqual(errors, []);
+  assert.ok(res.frames > 0, 'a piece with no shots is still sampled');
+  assert.deepEqual(res.issues.map((i) => i.kind), ['cut off by the frame edge'], 'the one word runs past the edge');
+  assert.ok(measured[path.join(PAGE_DIR, 'textcheck.js')], 'textcheck.js was measured');
 });
 
 test('page/export.js: the frame size the piece declares, a frame as a PNG, and the motion-blur average', async () => {
