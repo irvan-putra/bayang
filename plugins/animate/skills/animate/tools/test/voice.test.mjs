@@ -133,3 +133,27 @@ test('voice: a take that cannot be decoded stops the run and names the file', ()
   assert.match(r.stderr, /could not decode .*open\.wav/);
   assert.equal(fs.existsSync(path.join(dir, 'voice.json')), false, 'no voice.json is written');
 });
+
+test('voice: a word the recogniser heard but the script does not have is skipped over', () => {
+  const heard = [
+    { w: 'A', t0: 0.0, t1: 0.2 },
+    { w: 'uh', t0: 0.2, t1: 0.3 },
+    { w: 'seed', t0: 0.3, t1: 0.6 },
+  ];
+  const r = alignLine({ text: 'A seed', t0: 0, t1: 1 }, heard);
+  assert.equal(r.matched, 2);
+  assert.deepEqual(r.words.map((w) => w.w), ['A', 'seed']);
+  assert.deepEqual([r.words[1].t0, r.words[1].t1], [0.3, 0.6]);
+});
+
+test('voice: words the recogniser missed at the ends of a line fill from the line itself', () => {
+  const heard = [{ w: 'seed', t0: 0.4, t1: 0.7 }];
+  const r = alignLine({ text: 'A seed wakes', t0: 0.1, t1: 1.1 }, heard);
+  assert.equal(r.matched, 1);
+  const [first, middle, last] = r.words;
+  assert.equal(first.est, true);
+  assert.equal(first.t0, 0.1, 'a missed word at the start begins where the line does');
+  assert.equal(last.est, true);
+  assert.equal(last.t1, 1.1, 'a missed word at the end finishes where the line does');
+  assert.ok(middle.t0 >= 0.4 && middle.t1 <= 0.7);
+});
