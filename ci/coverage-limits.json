@@ -33,6 +33,13 @@
       "proof": "test/helpers.mjs page() always writes width and height into TIMELINE; review.mjs reads them from window.TIMELINE after the page has drawn a frame."
     },
     {
+      "file": "plugins/animate/skills/animate/tools/page/export.js",
+      "measure": "branches",
+      "location": 7,
+      "why": "the two arms are the 1080 fallbacks for width and height in meta(), the same shape as the entry for review.mjs line 91: the fixture builder and every real piece write TIMELINE.width and TIMELINE.height, and review.mjs treats a piece without them as an error, so the fallback is unreachable rather than untested.",
+      "proof": "test/helpers.mjs page() always writes width and height into TIMELINE; page/export.js line 7 reads T.width || 1080 and T.height || 1080 from window.TIMELINE; the browser report reads export.js 9/11 branches, short at 7, 7."
+    },
+    {
       "file": "plugins/animate/skills/animate/tools/review.mjs",
       "measure": "branches",
       "location": 105,
