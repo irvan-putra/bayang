@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { tmp } from './helpers.mjs';
+import { TOOLS, tmp } from './helpers.mjs';
 import { startCoverage, writeCoverage, mergePerTool } from '../coverage.mjs';
 
 function stubPage(entries) {
@@ -201,4 +201,38 @@ test('coverage: a measure missing from one report keeps the other report\'s figu
   const doc = JSON.parse(fs.readFileSync(report, 'utf8'));
   assert.deepEqual(doc[script].statements, { covered: 2, total: 2, pct: 100 });
   assert.deepEqual(doc[script].branches, { covered: 1, total: 1, pct: 100 });
+});
+
+// The four arms nothing took: no COVERAGE_OUT, no BROWSER_REPORT, no roots given,
+// and a root that is not there. Each is a default a run without the CI environment
+// would take, so the paths are the repository's own.
+test('coverage: with no environment set, the defaults are the repository root and a root that is not there is skipped', async () => {
+  const repo = path.resolve(TOOLS, '../../../../..');
+  const out = path.join(repo, 'coverage-browser-noenv.json');
+  const report = path.join(repo, 'coverage', 'coverage-browser.json');
+  const hadOut = process.env.COVERAGE_OUT, hadReport = process.env.BROWSER_REPORT;
+  const previous = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : null;
+  const dir = tmp();
+  const measured = path.join(dir, 'scenes.js');
+  fs.writeFileSync(measured, 'export const a = 1;\n');
+  const page = stubPage([entry('file://' + measured, [[1]])]);
+  try {
+    delete process.env.COVERAGE_OUT;
+    await writeCoverage(page, 'noenv', [dir]);
+    assert.ok(fs.existsSync(out), 'the default report path is the repository root');
+
+    delete process.env.BROWSER_REPORT;
+    const folded = mergePerTool([]);
+    assert.equal(folded.report, report, 'the default report is coverage/coverage-browser.json');
+    assert.deepEqual(fs.readdirSync(repo).filter((n) => /^coverage-browser-.+\.json$/.test(n)), [], 'the per-tool report was folded and removed');
+
+    process.env.BROWSER_REPORT = path.join(tmp(), 'browser.json');
+    const skipped = mergePerTool([path.join(tmp(), 'not-here')]);
+    assert.deepEqual(skipped.read, [], 'a root that does not exist is skipped, not a crash');
+  } finally {
+    if (hadOut === undefined) delete process.env.COVERAGE_OUT; else process.env.COVERAGE_OUT = hadOut;
+    if (hadReport === undefined) delete process.env.BROWSER_REPORT; else process.env.BROWSER_REPORT = hadReport;
+    if (fs.existsSync(out)) fs.rmSync(out);
+    if (previous !== null) fs.writeFileSync(report, previous);
+  }
 });
