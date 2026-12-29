@@ -184,3 +184,14 @@ test('review: a voice-over piece judges the payoff window on the score, not the 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /SOUND \(the payoff window on the score without the voice/);
 });
+
+test('review: another format is reviewed from its own frames, render and folder', () => {
+  const dir = piece(path.join(tmp(), 'p'), { frames: 12, fps: 12 });
+  const e = tool('export.mjs', [dir, '--format', '1:1']);
+  assert.equal(e.status, 0, e.stderr);
+  const r = tool('review.mjs', [dir, '--format', '1:1']);
+  assert.equal(r.status, 0, r.stderr);
+  const second = fs.readdirSync(dir).filter((name) => name.startsWith('review-'));
+  assert.equal(second.length, 1, `expected one second-format folder, found ${second.join(', ')}`);
+  assert.ok(fs.existsSync(path.join(dir, second[0], 'shot01-sheet.jpg')));
+});
