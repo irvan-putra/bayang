@@ -4,6 +4,7 @@
 // The regression test for the export mux runs first as its own child: it calls
 // process.exit at the end, which would end this process too.
 import { spawnSync } from 'node:child_process';
+import { after } from 'node:test';
 import path from 'node:path';
 import { HERE } from './helpers.mjs';
 import { mergePerTool } from '../coverage.mjs';
@@ -21,4 +22,15 @@ for (const name of [
 
 // Every tool that drove a browser wrote its own report; fold them into the one
 // the gate reads, so no figure ends up written where nothing looks for it.
-mergePerTool();
+//
+// In an after() hook, not here. node:test registers each file's tests when it is
+// imported and runs them once this module's top-level code has finished, so a
+// mergePerTool() call at the end of this file ran before a single test had
+// executed: the fold found no per-tool reports, deleted nothing, and the reports
+// the review and still passes wrote a moment later sat at the repository root
+// until the gate refused them ("written but nothing folded it in", 2026-12-29).
+// after() runs once every test in the process has finished, which is when the
+// reports exist.
+after(() => {
+  mergePerTool();
+});
