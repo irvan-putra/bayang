@@ -418,3 +418,353 @@ test('review: an audio file ffmpeg cannot read is reported as n/a rather than cr
   assert.match(r.stdout, /the mix could not be read: .*audio\.wav holds no audio ffmpeg can decode/);
   assert.match(r.stdout, /loudness: n\/a, range n\/a, true peak n\/a/);
 });
+test("review: a cut at the first frame is an in-shot cut, not a shot change", () => {
+  const dir = rendered({ timeline: { cuts: [0, 0.5] } });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /0\.000s .*in-shot cut/);
+});
+
+test("review: a cut that is off the beat grid fails the grid check", () => {
+  const dir = rendered({ timeline: { cuts: [0.625] } });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /all cuts on grid within 1 frame: FAIL/);
+});
+
+test("review: a render whose audio is gone is reported without loudness figures, not as a crash", () => {
+  const dir = rendered({
+    acts: [
+      { name: "journey", role: "journey", t0: 0, t1: 0.5 },
+      { name: "gift", role: "gift", t0: 0.5, t1: 1 },
+    ],
+  });
+  fs.rmSync(path.join(dir, "renders", "audio.wav"), { force: true });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /STORY ARC/);
+  assert.match(
+    r.stdout,
+    /gift\s+gift\s+0\.50-1\.00s\s+\d+\s+[\d.]+\s+[\d.]+\s+-\s+-\s+-/,
+    "a missing mix shows as - in the three loudness columns rather than a number",
+  );
+});
+
+test("review: a narration line past the loop and a hit far from any cut both fail", () => {
+  const dir = rendered({
+    narration: [
+      { t0: 0.1, t1: 0.4, text: "two words", hits: [{ word: "two", t: 0.9 }] },
+      { t0: 0.5, t1: 1.3, text: "past the loop" },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /hit "two" @ 0\.90s -> nearest cut .*FAIL/);
+  assert.match(r.stdout, /narration: \d+ words, density FAIL/);
+});
+
+test("review: an F4 rush whose cuts are not one beat apart fails the rush rule", () => {
+  const dir = rendered({
+    format: "F4",
+    timeline: { cues: { rush: [0.2, 0.6, 0.9, 1.2] } },
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /FAIL +rush: 4 cuts one beat apart/);
+});
+
+test("review: an F2 piece with no hard cuts passes the no-cuts rule and fails the morph rule", () => {
+  const dir = rendered({ format: "F2", timeline: { cuts: [] } });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /PASS +no hard cuts: 0 listed/);
+  assert.match(r.stdout, /FAIL +morph bridges: 0/);
+});
+
+test("review: a voice-over arc piece checks that the journey music stays under the voice", () => {
+  const dir = rendered({
+    frames: 48,
+    fps: 12,
+    stems: true,
+    audioLevels: [
+      [0, 1.4, 3000],
+      [1.4, 2.4, 6000],
+      [2.4, 3.0, 120],
+      [3.0, 3.6, 12000],
+      [3.6, 4, 400],
+    ],
+    narration: [{ t0: 0.1, t1: 0.4, text: "a voice over the score" }],
+    acts: [
+      { name: "journey", role: "journey", t0: 0, t1: 1.4 },
+      { name: "peak", role: "peak", t0: 1.4, t1: 2.4 },
+      { name: "silence", role: "silence", t0: 2.4, t1: 3.0 },
+      { name: "gift", role: "gift", t0: 3.0, t1: 3.6 },
+      { name: "goodbye", role: "goodbye", t0: 3.6, t1: 4 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /journey music stays present under the voice/);
+});
+
+test("review: a fast window allows 16th-note cuts between fastFrom and fastTo", () => {
+  const dir = rendered({
+    timeline: { fastFrom: 0.25, fastTo: 0.75, cuts: [0.25, 0.3125, 0.5] },
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /16ths = [\d.]+s allowed from 0\.25s to 0\.75s/);
+  assert.match(r.stdout, /0\.313s\s+16th/);
+});
+
+test("review: morph bridges off the 8th grid are reported as not all on it", () => {
+  const dir = rendered({ timeline: { morphs: [0.3, 0.6] } });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /MORPHS: 2 shape-morph bridges at 0\.3, 0\.6s, NOT all centred on the 8th grid: FAIL/,
+  );
+});
+
+test("review: an act with no role prints a blank role and is not judged by role", () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    acts: [
+      { name: "unnamed", t0: 0, t1: 1 },
+      { name: "gift", role: "gift", t0: 1, t1: 2 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, / unnamed\s+0\.00-1\.00s/);
+  assert.match(r.stdout, /gift is held/);
+});
+
+test("review: an anchor whose protagonist is never on the page reports no frames on the spot", () => {
+  const dir = rendered({
+    anchorShapes: true,
+    anchor: { t0: 0, t1: 1 / 12, x: 140, y: 300 },
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /0\/\d+ frames on the spot \(0%\), \d+ frames absent, max offset -px/,
+  );
+});
+
+test("review: an F4 card whose loudest window is outside the payoff act says so", () => {
+  const dir = rendered({
+    format: "F4",
+    audioLevels: [
+      [0, 0.5, 12000],
+      [0.5, 1, 800],
+    ],
+    acts: [
+      { name: "one", role: "journey", t0: 0, t1: 0.4 },
+      { name: "two", role: "gift", t0: 0.6, t1: 1 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /FAIL +loudest 100ms window at 0\.\ds .* falls in the payoff act 0\.6-1s/,
+  );
+});
+
+test("review: an F2 card whose audio never drops reports no silence before the payoff", () => {
+  const dir = rendered({
+    frames: 36,
+    fps: 12,
+    format: "F2",
+    audioLevels: [[0, 3, 6000]],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /silence before the payoff: 0\.0s at <= -40 dBFS/);
+});
+
+test("review: a narration line that fits its window and hits a cut passes both checks", () => {
+  const dir = rendered({
+    narration: [
+      {
+        t0: 0.1,
+        t1: 0.9,
+        text: "two words",
+        hits: [{ word: "words", t: 0.5 }],
+      },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /hit "words" @ 0\.50s -> nearest cut 0\.50s \(f\d+\), \+0\.0 frames  PASS/,
+  );
+  assert.match(
+    r.stdout,
+    /narration: 2 words, density PASS \(<= 3\.5 words\/s, no overlaps\), word hits PASS/,
+  );
+});
+
+test("review: a fast window with no end is reported as open-ended", () => {
+  const dir = rendered({ timeline: { fastFrom: 0.25, cuts: [0.25, 0.5] } });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /16ths = [\d.]+s allowed from 0\.25s\)/);
+});
+
+test("review: an F4 card whose loudest window falls inside the payoff act says so", () => {
+  const dir = rendered({
+    format: "F4",
+    audioLevels: [
+      [0, 0.5, 300],
+      [0.5, 1, 12000],
+    ],
+    acts: [
+      { name: "one", role: "journey", t0: 0, t1: 0.4 },
+      { name: "two", role: "gift", t0: 0.6, t1: 1 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /silence before the payoff: 0\.\ds at <= -40 dBFS/);
+  assert.match(
+    r.stdout,
+    /PASS +loudest 100ms window at 0\.\ds .* falls in the payoff act 0\.6-1s/,
+  );
+});
+
+test("review: a scrolling card that loops, rushes one beat apart and peaks on its payoff passes every F4 rule", () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    scrolls: true,
+    format: "F4",
+    timeline: {
+      cuts: [0.25, 0.75, 1.25, 1.75],
+      cues: { rush: [0.25, 0.75, 1.25, 1.75] },
+    },
+    audioLevels: [
+      [0, 1.0, 3000],
+      [1.0, 1.5, 60],
+      [1.5, 1.6, 12000],
+      [1.6, 2, 3000],
+    ],
+    acts: [
+      { name: "journey", role: "journey", t0: 0, t1: 1.0 },
+      { name: "gift", role: "gift", t0: 1.5, t1: 2.0 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /PASS +flash-forward loop: last-vs-first diff [\d.]+ <= typical [\d.]+/,
+  );
+  assert.match(
+    r.stdout,
+    /PASS +loudest 100ms window at 1\.5s .* falls in the payoff act 1\.5-2s/,
+  );
+  assert.match(r.stdout, /format F4: PASS \(5\/5\)/);
+});
+
+test("review: an F2 card with morph bridges on the grid and its peak inside the payoff reports both as passing", () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    scrolls: true,
+    format: "F2",
+    timeline: {
+      cuts: [],
+      morphs: [0.25, 0.5, 0.75, 1.0],
+      stage: { counter: [20, 40, 60, 60] },
+    },
+    audioLevels: [
+      [0, 1.0, 3000],
+      [1.0, 1.5, 60],
+      [1.5, 1.6, 12000],
+      [1.6, 2, 3000],
+    ],
+    acts: [
+      { name: "journey", role: "journey", t0: 0, t1: 1.0 },
+      { name: "gift", role: "gift", t0: 1.5, t1: 2.0 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /PASS +morph bridges: 4 \(0\.25, 0\.5, 0\.75, 1s\), all on the 120 BPM 8th grid/,
+  );
+  assert.match(
+    r.stdout,
+    /PASS +loudest 100ms window at 1\.5s .* falls in the payoff act 1\.5-2s/,
+  );
+  assert.match(r.stdout, /PASS +silence before the payoff: 0\.5s/);
+});
+
+test("review: an F2 card whose picture jumps at a listed cut fails the no-hard-cuts rule", () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    scrolls: true,
+    format: "F2",
+    timeline: { cuts: [0.5] },
+    acts: [{ name: "gift", role: "gift", t0: 0, t1: 2 }],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /FAIL +no hard cuts: 1 listed, \d+ frames change > 50% of coarse cells/,
+  );
+});
+
+test("review: a still card with morph bridges, a counter and a quiet turn before its peak passes every F2 rule", () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    format: "F2",
+    timeline: {
+      cuts: [],
+      morphs: [0.25, 0.5, 0.75, 1.0],
+      stage: { counter: [20, 40, 60, 60] },
+    },
+    audioLevels: [
+      [0, 1.0, 3000],
+      [1.0, 1.5, 60],
+      [1.5, 1.6, 12000],
+      [1.6, 2, 3000],
+    ],
+    acts: [
+      { name: "journey", role: "journey", t0: 0, t1: 1.0 },
+      { name: "gift", role: "gift", t0: 1.5, t1: 2.0 },
+    ],
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /PASS +no hard cuts: 0 listed, 0 frames change/);
+  assert.match(r.stdout, /PASS +the stage holds: \d+% of frames/);
+  assert.match(
+    r.stdout,
+    /PASS +morph bridges: 4 \(0\.25, 0\.5, 0\.75, 1s\), all on the 120 BPM 8th grid/,
+  );
+  assert.match(r.stdout, /PASS +counter present: \d+% of frames/);
+  assert.match(r.stdout, /format F2: PASS \(6\/6\)/);
+});
+
+test("review: an F2 card with no bpm is judged on the 100 BPM 8th grid", () => {
+  const dir = rendered({
+    frames: 24,
+    fps: 12,
+    format: "F2",
+    timeline: { bpm: null, morphs: [0.3, 0.6] },
+  });
+  const r = tool("review.mjs", [dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /on the 100 BPM 8th grid/);
+});

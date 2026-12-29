@@ -95,7 +95,20 @@ function renderFrame(t, canvas) {
   g.fillStyle = '#101010'; g.fillRect(0, 0, W, H);
   ${o.flashAt == null ? '' : `if (Math.round(t * TIMELINE.fps) === ${o.flashAt}) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H); return; }`}
   ${o.stillFrom == null ? '' : `if (t >= ${o.stillFrom}) { g.fillStyle = '#f0b27c'; g.fillRect(80, 40, 60, 60); return; }`}
-  g.fillStyle = '#f0b27c'; g.fillRect(20 + Math.round((t * 40) % 60), 40, 60, 60);
+  ${
+    o.scrolls
+      ? `{
+    // a scrolling background: vertical bars 60px wide on a 120px period, stepping 20px a
+    // frame. The period divides frames*fps*20 exactly, so frame ${"${"}TIMELINE.frames} sits one step
+    // from frame 0 on the same image and the piece loops pixel-exactly.
+    const fi = Math.round(t * TIMELINE.fps), phase = (fi * 20) % 120;
+    for (let x = -120; x < W + 120; x += 120) {
+      g.fillStyle = '#20262e'; g.fillRect(x + phase, 0, 60, H);
+      g.fillStyle = '#2c333d'; g.fillRect(x + phase + 60, 0, 60, H);
+    }
+  }`
+      : `g.fillStyle = '#f0b27c'; g.fillRect(20 + Math.round((t * 40) % 60), 40, 60, 60);`
+  }
   g.fillStyle = '#efe5cf'; g.font = '18px sans-serif';
   g.fillText('frame ' + Math.round(t * TIMELINE.fps), 24, 220);
 
