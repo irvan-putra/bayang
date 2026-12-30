@@ -66,6 +66,13 @@
       "location": 347,
       "why": "the arm is the empty-string fallback for ffmpeg's stderr in the loudness block. ffmpeg writes its ebur128 summary to stderr on every run that decodes a file and an error when it cannot, so stderr is empty only when the process never started, which a test cannot arrange with ffmpeg installed and required by the suite.",
       "proof": "review.mjs line 347: spawnSync('ffmpeg', [... 'ebur128=peak=true' ...]).stderr || ''; the unreadable-mix test shows the error text arriving on that same stream, and every readable mix prints the summary."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/page/gpu.js",
+      "measure": "branches",
+      "location": 12,
+      "why": "the arm is the renderer read from gl.RENDERER when WEBGL_debug_renderer_info is absent. Chrome exposes the extension on every context the suite can create, headless or not, so the arm cannot be reached by a test: it is unreachable by construction rather than untested.",
+      "proof": "page/gpu.js line 12: String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)). The suite launches Chromium through browser.mjs (playwright, or playwright-core where it is installed) and that Chromium ships WEBGL_debug_renderer_info on every context, headless or not, so no test can present a context without it. The other way a browser can fail to name a renderer, having no WebGL at all, is covered by the no-WebGL test at line 10."
     }
   ]
 }

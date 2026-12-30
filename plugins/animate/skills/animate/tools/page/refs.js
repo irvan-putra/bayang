@@ -57,7 +57,9 @@ window.REFS = {
       for (let i = 0; i < td.length; i += 8) {
         const r = td[i], gg = td[i + 1], b = td[i + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), sat = mx ? (mx - mn) / mx : 0;
         if (mx < 120 || sat < 0.35) continue;
-        let h = mx === mn ? 0 : mx === r ? ((gg - b) / (mx - mn)) % 6 : mx === gg ? (b - r) / (mx - mn) + 2 : (r - gg) / (mx - mn) + 4;
+        // mx === mn is impossible here: a pixel that flat has no saturation, and the
+        // guard above skips it before this line
+        let h = mx === r ? ((gg - b) / (mx - mn)) % 6 : mx === gg ? (b - r) / (mx - mn) + 2 : (r - gg) / (mx - mn) + 4;
         h = ((h * 60) + 360) % 360;
         fam[Math.floor(h / 30) % 12].push([r, gg, b, 0.2126 * r + 0.7152 * gg + 0.0722 * b]);
         nAcc++;

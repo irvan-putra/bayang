@@ -172,6 +172,45 @@ test('page/refs.js: the picture is trimmed out of its border and its palette rea
   assert.deepEqual(shortLines(summary), [59]);
 });
 
+test('page/refs.js: a dim pixel and a grey one inside the picture are not accents, and each hue family keeps a core', async () => {
+  const { result, errors, measured } = await onPiece('refs.js', async (page) => {
+    const url = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 200;
+      c.height = 160;
+      const g = c.getContext('2d');
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 200, 160);
+      g.fillStyle = '#ff3300';
+      g.fillRect(20, 20, 160, 120);
+      // inside the picture: too dark to be an accent, grey (no saturation), a green
+      // family, and a second red so one family has more than one pixel to keep a core from
+      g.fillStyle = '#000'; g.fillRect(30, 60, 8, 8);
+      g.fillStyle = 'rgb(60,60,60)'; g.fillRect(30, 30, 8, 8);
+      g.fillStyle = 'rgb(200,200,200)'; g.fillRect(50, 30, 8, 8);
+      g.fillStyle = 'rgb(80,200,80)'; g.fillRect(70, 30, 40, 40);
+      g.fillStyle = 'rgb(200,40,40)'; g.fillRect(120, 80, 20, 20);
+      return c.toDataURL('image/png');
+    });
+    return {
+      one: await page.evaluate((u) => window.REFS.measure({ url: u, top: 4, points: [[5, 5]], accent: true }), url),
+      plain: await page.evaluate((u) => window.REFS.measure({ url: u, top: 4, points: [[5, 5]] }), url),
+    };
+  });
+  assert.deepEqual(errors, []);
+  const fams = result.one.acc.fams.map((f) => f.name);
+  assert.ok(fams.includes('green '), `the green block is an accent family: ${fams.join(', ')}`);
+  for (const f of result.one.acc.fams) {
+    assert.ok(!(f.core[0] === f.core[1] && f.core[1] === f.core[2]), `${f.name} has a grey core, so a grey pixel was counted as an accent`);
+    assert.ok(f.core.some((v) => v > 60), `${f.name} has a core too dark to be an accent`);
+  }
+  assert.ok(result.one.acc.fams.every((f) => f.halo), 'each family carries its halo as well as its core');
+  assert.equal(result.plain.acc, null, 'a run that does not ask for accents reads none');
+  const summary = measured[path.join(PAGE_DIR, 'refs.js')];
+  assert.ok(summary, 'refs.js was measured');
+  assert.deepEqual(shortLines(summary), []);
+});
+
 test('page/compare.js: the reference and our frame side by side, with both palettes', async () => {
   const { result, errors, measured } = await onPiece('compare.js', async (page) => {
     const refURL = await page.evaluate(() => {
@@ -307,12 +346,15 @@ window.TIMELINE = TIMELINE;
   await page.evaluate(() => document.fonts.ready);
   await loadPageScript(page, path.join(PAGE_DIR, 'textcheck.js'));
   const res = await page.evaluate(() => window.TEXTCHECK.run({ every: 1, safe: { top: 0, bottom: 0, right: 0 } }));
+  // no options at all: the defaults are every 6th frame and no safe area
+  const defaults = await page.evaluate(() => window.TEXTCHECK.run());
   const measured = await collectCoverage(page, [path.join(PAGE_DIR, 'textcheck.js')]);
   await browser.close();
   record(measured);
 
   assert.deepEqual(errors, []);
   assert.ok(res.frames > 0, 'a piece with no shots is still sampled');
+  assert.ok(defaults.frames > 0 && defaults.frames < res.frames, 'with no options every 6th frame is sampled');
   assert.deepEqual(res.issues.map((i) => i.kind), ['cut off by the frame edge'], 'the one word runs past the edge');
   assert.ok(measured[path.join(PAGE_DIR, 'textcheck.js')], 'textcheck.js was measured');
 });
