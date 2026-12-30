@@ -73,6 +73,20 @@
       "location": 12,
       "why": "the arm is the renderer read from gl.RENDERER when WEBGL_debug_renderer_info is absent. Chrome exposes the extension on every context the suite can create, headless or not, so the arm cannot be reached by a test: it is unreachable by construction rather than untested.",
       "proof": "page/gpu.js line 12: String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)). The suite launches Chromium through browser.mjs (playwright, or playwright-core where it is installed) and that Chromium ships WEBGL_debug_renderer_info on every context, headless or not, so no test can present a context without it. The other way a browser can fail to name a renderer, having no WebGL at all, is covered by the no-WebGL test at line 10."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/page/textcheck.js",
+      "measure": "branches",
+      "location": 29,
+      "why": "the arm is Math.sign(cross) || 1, taken when the clip polygon's first three corners are collinear. The polygon is a text box's four corners, and the pair loop only reaches the clip step for boxes whose screen bounds are wider and taller than two pixels, so the quad is never degenerate and three consecutive corners of a rectangle are never collinear. A test cannot hand this line a degenerate quad without the box filter above removing it first.",
+      "proof": "page/textcheck.js line 56 filters boxes to b.x1 - b.x0 > 2 && b.y1 - b.y0 > 2 before the pair loop, and line 29 reads the sign of the cross product of Q[0], Q[1] and Q[2], three corners of that filtered rectangle."
+    },
+    {
+      "file": "plugins/animate/skills/animate/tools/page/textcheck.js",
+      "measure": "branches",
+      "location": 36,
+      "why": "the arm is den ? ... : 0, taken when a polygon edge is exactly parallel to the clip edge it is tested against. The clip step calls the intersection only when the two points are on opposite sides of that edge, and a segment parallel to an edge cannot have its endpoints on opposite sides of it, so the zero denominator cannot arise. Tried: two texts rotated by the same angle and overlapping, the only arrangement in which the two directions can match exactly. It raised the overlap issue it should and left this arm uncovered, because parallel edges do not cross.",
+      "proof": "page/textcheck.js lines 32-37: inside(p) is the sign of the same cross product the intersection divides by, so inside(prev) !== inside(cur) means the product is non-zero. The attempt is the test 'a shot list that cannot be trusted, and two words that only brush past each other' in test/page.test.mjs."
     }
   ]
 }

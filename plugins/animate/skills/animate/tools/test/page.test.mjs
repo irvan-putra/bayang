@@ -359,6 +359,46 @@ window.TIMELINE = TIMELINE;
   assert.ok(measured[path.join(PAGE_DIR, 'textcheck.js')], 'textcheck.js was measured');
 });
 
+test('page/textcheck.js: a shot list that cannot be trusted, and two words that only brush past each other', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await instrumentPage(page, [PAGE_DIR]);
+  const dir = tmp('bayang-textcheck-shots-');
+  const html = `<!doctype html><meta charset="utf-8"><canvas id="c" width="270" height="480"></canvas>
+<script>
+"use strict";
+// a shot that ends where it starts, and one that starts past the last frame: the
+// loop adds neither, which is the point
+const TIMELINE = { width: 270, height: 480, fps: 12, frames: 24,
+  shots: [{ t0: 5, t1: 5 }, { t0: 0, t1: 1 }] };
+function renderFrame(t, canvas) {
+  const c = canvas || document.getElementById('c'), g = c.getContext('2d');
+  g.fillStyle = '#101010'; g.fillRect(0, 0, 270, 480);
+  g.font = '18px sans-serif'; g.fillStyle = '#fff';
+  g.fillText('overlap', 20, 200);
+  g.fillText('edge', 78, 205);   // the two boxes meet over a few pixels, not over a word
+  // a zero-width space: a string that survives trim(), and a browser reports no
+  // ascent and no descent for it, which is the only way those fallbacks run
+  g.fillText('\u200b', 30, 250);
+}
+window.renderFrame = renderFrame;
+window.TIMELINE = TIMELINE;
+</script>`;
+  fs.writeFileSync(path.join(dir, 'probe.html'), html);
+  await page.goto(pathToFileURL(path.join(dir, 'probe.html')).href);
+  await page.evaluate(() => document.fonts.ready);
+  await loadPageScript(page, path.join(PAGE_DIR, 'textcheck.js'));
+  const res = await page.evaluate(() => window.TEXTCHECK.run({ every: 1 }));
+  const measured = await collectCoverage(page, [path.join(PAGE_DIR, 'textcheck.js')]);
+  await browser.close();
+  record(measured);
+  assert.deepEqual(errors, []);
+  assert.ok(res.frames > 0, 'the every-1 frame list still samples the piece');
+  assert.deepEqual(res.issues.map((i) => i.kind), [], 'a few pixels of contact is not a collision');
+});
+
 test('page/gpu.js: a browser with no WebGL at all says so instead of reporting a renderer', async (t) => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
   const page = await browser.newPage();
