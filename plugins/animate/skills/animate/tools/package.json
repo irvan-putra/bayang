@@ -4,8 +4,8 @@
   "description": "Browser tools for the animate skill: render, capture and check pieces.",
   "type": "module",
   "devDependencies": {
+    "istanbul-lib-instrument": "6.0.3",
     "playwright": "^1.56.1",
-    "playwright-core": "^1.66.1",
-    "v8-to-istanbul": "9.3.0"
+    "playwright-core": "^1.66.1"
   }
 }

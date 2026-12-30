@@ -30,15 +30,45 @@ notice text, and the range the refusal runs through is still reported at zero - 
 The fix: the region set has to come from the source. Until it does, a zero inside a block that
 ran is not evidence that an arm did not run.
 
-## bayang: a report that kept only the last test's slice, and regions that lie
+## bayang: the arm that ran is the arm the report leaves out
 
 The tell, first: `record()` wrote the summaries of whichever test measured the file last, so the
-same file read differently depending on test order. The tell, second: after merging a run's
-slices by source location, five locations still read zero that provably run - a canvas context,
-a page global, a pixel-data loop, and two page globals again.
+same file read differently depending on test order. #24 fixed that by merging a run's slices by
+source location.
 
-The fix: merge a run's slices by location, then instrument the page from the source so every
-branch point exists whether or not it ran. The merge landed; the instrumenter is #25.
+The tell, second, and the one that matters: V8 reports a range only for the arm that did **not**
+run in a slice, and never reports the arm that did. So a single slice reads "one branch, count 0"
+for every conditional it half-took, and a merge by location unions two zeros.
+
+Measured on `page/tile.js` line 38, one slice per test, then the same two slices merged:
+
+- counts-renders test, the string arm ran: one branch, 38:141-147, count 0.
+- determinism test, the `true` arm ran: one branch, 38:78-140, count 0.
+- merged: 4/7 branches, with line 38 reading as two uncovered branches although both arms ran
+  across the suite.
+
+The same two tests through `istanbul-lib-instrument`: `[1,0]` and `[0,1]`, merged `[1,1]`, the file
+at 4/4 branches. That is the proof the merge cannot supply: the region set has to come from the
+source.
+
+Two claims made here when this page was first written did not survive their own test, and are
+corrected rather than softened. `page/textcheck.js` lines 43 and 50 were named as regions that run
+and still report zero; they are the arms that did not run. With BRIDGES absent the zero sits at
+43:51-60, the BRIDGES arm, and declaring `BRIDGES` moves it to 43:61-65, the `[]` arm. Line 50 is
+the same: the zero is the `|| []` arm when a piece has shots, and the loop body when it has none.
+`page/gpu.js` 9/10/12 and `page/export.js` 7 are genuine untaken arms as well. The instrument's
+fault is not that it lies about an arm; it is that the arm that ran is absent, so the denominator
+is not the source's.
+
+The second hole is the bigger one: a function no test ever enters contributes no regions at all,
+so it is invisible. `page/textcheck.js` reports 7 functions and 75 statements against 17 functions
+and 133 statements in the source, and a nested function inside a function nothing enters takes its
+statements and its arms out of the denominator entirely.
+
+The fix is the instrumenter the first version of this page named, reached through a route:
+`tools/page-instrument.mjs` answers the page's own request for the file with the instrumented
+source, so the URL and the report keys stay the real paths, and every arm and function exists
+whether or not the run reached it.
 
 ## A case that did not survive the check
 

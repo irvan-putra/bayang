@@ -15,7 +15,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { GROW, REPO, SKILL, tmp } from './helpers.mjs';
-import { convert, record } from './browser-coverage.mjs';
+import { collectCoverage, record } from './browser-coverage.mjs';
+import { instrumentPage } from '../page-instrument.mjs';
 import { loadChromium } from '../browser.mjs';
 
 const chromium = loadChromium();
@@ -49,16 +50,15 @@ export async function measurePiece({ every = 2, dir = tmp('bayang-harness-') } =
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await instrumentPage(page, [path.join(GROW, 'src')]);
   await page.goto(pathToFileURL(file).href + '?export=1');
   const frames = await page.evaluate(() => window.TIMELINE && window.TIMELINE.frames);
   await page.evaluate((step) => {
     for (let f = 0; f < window.TIMELINE.frames; f += step) window.renderFrame(f / window.TIMELINE.fps);
     window.renderFrame((window.TIMELINE.frames - 1) / window.TIMELINE.fps);
   }, every);
-  const entries = await page.coverage.stopJSCoverage();
+  const measured = await collectCoverage(page, [path.join(GROW, 'src')]);
   await browser.close();
-  const measured = await convert(entries, [path.join(GROW, 'src')]);
   return { measured, errors, frames };
 }
 

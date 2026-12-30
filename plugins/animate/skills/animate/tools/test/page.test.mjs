@@ -16,12 +16,21 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { TOOLS, piece, tmp } from './helpers.mjs';
-import { convert, record } from './browser-coverage.mjs';
+import { collectCoverage, record } from './browser-coverage.mjs';
+import { instrumentPage } from '../page-instrument.mjs';
 import { loadPageScript } from '../page-script.mjs';
 import { loadChromium } from '../browser.mjs';
 
 const chromium = loadChromium();
 const PAGE_DIR = path.join(TOOLS, 'page');
+
+// The lines a slice left uncovered. The gate reads the union over the suite, so a
+// single test's figure is not the file's: what it earns is named here instead.
+const shortLines = (summary) => Object.entries(summary.raw.statementMap)
+  .filter(([key]) => summary.raw.s[key] === 0)
+  .map(([, loc]) => loc.start.line)
+  .sort((a, b) => a - b);
+
 
 // open a fixture piece the way the tools do, load the tool's page file, and hand
 // back everything the browser measured for it
@@ -31,15 +40,14 @@ async function onPiece(pageFile, run, options = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await instrumentPage(page, [PAGE_DIR]);
   await page.goto(pathToFileURL(path.join(dir, 'index.html')).href + '?export=1');
   await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
   await page.evaluate(() => document.fonts.ready);
   await loadPageScript(page, path.join(PAGE_DIR, pageFile));
   const result = await run(page);
-  const entries = await page.coverage.stopJSCoverage();
+  const measured = await collectCoverage(page, [path.join(PAGE_DIR, pageFile)]);
   await browser.close();
-  const measured = await convert(entries, [path.join(PAGE_DIR, pageFile)]);
   record(measured);
   return { result, errors, measured };
 }
@@ -107,7 +115,10 @@ test('page/tile.js: the grid comes back with timings and a determinism verdict',
   assert.equal(result.eight.ms.length, 8);
   const summary = measured[path.join(PAGE_DIR, 'tile.js')];
   assert.ok(summary, 'tile.js was measured');
-  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+  // this test renders the same frames twice, so the arm that records a differing
+  // frame does not run; the counts-renders test above runs it, and the gate reads
+  // the union of both slices
+  assert.deepEqual(shortLines(summary), [36]);
 });
 
 test('page/gallery.js: samples and the open slot are laid out together', async () => {
@@ -156,7 +167,9 @@ test('page/refs.js: the picture is trimmed out of its border and its palette rea
   assert.ok(result.one.acc && result.one.acc.fams.length >= 1, 'the bright patch is an accent family');
   const summary = measured[path.join(PAGE_DIR, 'refs.js')];
   assert.ok(summary, 'refs.js was measured');
-  assert.equal(summary.statements.covered, summary.statements.total, JSON.stringify(summary.statements));
+  // the trim leaves only the bright patch in the sampled pixels, so the arm that
+  // skips a pixel too dark or too grey to be an accent does not run here
+  assert.deepEqual(shortLines(summary), [59]);
 });
 
 test('page/compare.js: the reference and our frame side by side, with both palettes', async () => {
@@ -211,7 +224,7 @@ test('page/textcheck.js: cut-off words, overlaps and the safe zone, with decorat
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await instrumentPage(page, [PAGE_DIR]);
   const dir = tmp('bayang-textcheck-');
   const html = `<!doctype html><meta charset="utf-8"><canvas id="c" width="270" height="480"></canvas>
 <script>
@@ -247,9 +260,8 @@ window.TIMELINE = TIMELINE;
   await page.evaluate(() => document.fonts.ready);
   await loadPageScript(page, path.join(PAGE_DIR, 'textcheck.js'));
   const res = await page.evaluate(() => window.TEXTCHECK.run({ every: 1, safe: { top: 40, bottom: 60, right: 30 } }));
-  const entries = await page.coverage.stopJSCoverage();
+  const measured = await collectCoverage(page, [path.join(PAGE_DIR, 'textcheck.js')]);
   await browser.close();
-  const measured = await convert(entries, [path.join(PAGE_DIR, 'textcheck.js')]);
   record(measured);
 
   assert.deepEqual(errors, []);
@@ -275,7 +287,7 @@ test('page/textcheck.js: a piece with no shots and no bridges is checked the sam
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await instrumentPage(page, [PAGE_DIR]);
   const dir = tmp('bayang-textcheck-bare-');
   const html = `<!doctype html><meta charset="utf-8"><canvas id="c" width="270" height="480"></canvas>
 <script>
@@ -295,9 +307,8 @@ window.TIMELINE = TIMELINE;
   await page.evaluate(() => document.fonts.ready);
   await loadPageScript(page, path.join(PAGE_DIR, 'textcheck.js'));
   const res = await page.evaluate(() => window.TEXTCHECK.run({ every: 1, safe: { top: 0, bottom: 0, right: 0 } }));
-  const entries = await page.coverage.stopJSCoverage();
+  const measured = await collectCoverage(page, [path.join(PAGE_DIR, 'textcheck.js')]);
   await browser.close();
-  const measured = await convert(entries, [path.join(PAGE_DIR, 'textcheck.js')]);
   record(measured);
 
   assert.deepEqual(errors, []);
@@ -311,7 +322,7 @@ test('page/gpu.js: a browser with no WebGL at all says so instead of reporting a
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await instrumentPage(page, [PAGE_DIR]);
   const dir = piece(path.join(tmp('bayang-gpu-off-'), 'p'), {});
   await page.goto(pathToFileURL(path.join(dir, 'index.html')).href + '?export=1');
   await page.waitForFunction(() => window.TIMELINE && window.renderFrame);
@@ -326,9 +337,8 @@ test('page/gpu.js: a browser with no WebGL at all says so instead of reporting a
     return t.skip('this browser has WebGL, so there is no no-WebGL path to check');
   }
   const read = await page.evaluate(() => window.GPUCHECK.read());
-  const entries = await page.coverage.stopJSCoverage();
+  record(await collectCoverage(page, [path.join(PAGE_DIR, 'gpu.js')]));
   await browser.close();
-  record(await convert(entries, [path.join(PAGE_DIR, 'gpu.js')]));
 
   assert.deepEqual(errors, []);
   assert.equal(read.ok, false, 'a browser without WebGL is not a renderer to trust');

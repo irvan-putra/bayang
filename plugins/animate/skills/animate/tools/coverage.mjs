@@ -1,13 +1,15 @@
 // Coverage for the animate tools' browser runs.
 //
 // still.mjs, storyboard.mjs and export.mjs already launch Chromium and render a
-// piece; this only switches coverage on for that page and writes what it
-// collected, so the piece is measured by the run that already exists rather
-// than by a second harness.
+// piece; this only instruments that page and writes what it collected, so the
+// piece is measured by the run that already exists rather than by a second
+// harness.
 //
 // The page is loaded from file://, so the scripts have no http origin: the
 // filter is "anything that is a file on disk next to the piece", which is
-// exactly the piece's own code.
+// exactly the piece's own code. The instrumenter reads the source
+// (page-instrument.mjs), so every arm and every function is counted whether or
+// not the run reached it.
 //
 // Usage inside a tool:
 //   import { startCoverage, writeCoverage } from './coverage.mjs';
@@ -23,11 +25,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
+import { collectCoverage, instrumentPage } from './page-instrument.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-const v8toIstanbul = require('v8-to-istanbul');
 
 /** A report already on disk, or {} when there is none or it will not parse. */
 function readReport(file) {
@@ -60,13 +60,12 @@ export function fold(a, b) {
   return merged;
 }
 
-export async function startCoverage(page) {
-  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+export async function startCoverage(page, roots = [here]) {
+  await instrumentPage(page, roots);
 }
 
 export async function writeCoverage(page, name, roots = [here]) {
-  const entries = await page.coverage.stopJSCoverage();
-  const measured = await convert(entries, roots);
+  const measured = await collectCoverage(page, roots);
   const out = process.env.COVERAGE_OUT || path.join(here, '..', '..', '..', '..', '..', `coverage-browser-${name}.json`);
   const previous = readReport(out);
   fs.writeFileSync(out, JSON.stringify(fold(previous, measured), null, 1));
@@ -100,43 +99,6 @@ export function mergePerTool(roots) {
   fs.writeFileSync(report, JSON.stringify(merged, null, 1));
   for (const file of read) fs.rmSync(file);
   return { report, read };
-}
-
-/**
- * The entries Playwright collected, as the istanbul summary the gate reads: one
- * entry per script under one of the given roots.
- * @param {any[]} entries
- * @param {string[]} roots
- * @returns {Promise<any>}
- */
-export async function convert(entries, roots) {
-  const measured = {};
-  for (const entry of entries) {
-    if (!entry.url || !entry.url.startsWith('file://')) continue;
-    const source = fileURLToPath(entry.url.split('?')[0]);
-    const root = roots.find((candidate) => source === candidate || source.startsWith(candidate + path.sep));
-    if (!root) continue;
-    // The gate does not measure the tests themselves (ci/check-coverage.py
-    // excludes tools/test), so the browser must not add them to its figures.
-    if (path.relative(root, source).split(path.sep).includes('test')) continue;
-    const converter = v8toIstanbul(source, 0, { source: fs.readFileSync(source, 'utf8') });
-    await converter.load();
-    converter.applyCoverage(entry.functions);
-    for (const [name, coverage] of Object.entries(converter.toIstanbul())) {
-      const count = (counts) => ({ covered: counts.filter((n) => n > 0).length, total: counts.length });
-      const statements = count(Object.values(coverage.s));
-      const branches = count(Object.values(coverage.b).flat());
-      const functions = count(Object.values(coverage.f));
-      const pct = (c) => (c.total ? Math.round((10000 * c.covered) / c.total) / 100 : 100);
-      measured[name] = {
-        statements: { ...statements, pct: pct(statements) },
-        branches: { ...branches, pct: pct(branches) },
-        functions: { ...functions, pct: pct(functions) },
-        lines: { ...statements, pct: pct(statements) },
-      };
-    }
-  }
-  return measured;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

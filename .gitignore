@@ -8,3 +8,4 @@ __pycache__/
 plugins/**/index.html
 plugins/**/review/
 coverage-browser-*.json
+coverage/
