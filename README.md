@@ -8,6 +8,12 @@ What this fork adds on top of upstream:
 - **Setup notes for reproducing the demos** and audio fixes for the demo pieces.
 - **One research note**: [using a Claude Code plugin from a cloud session](docs/cloud-session-plugins.md) - a reading of the official page, not a tested setup.
 
+## Roadmap
+
+One line per item, each pointing at its issue.
+
+- **Draw the demo pieces on the GPU instead of in a headless browser (idea).** The export draws every frame in Playwright's Chromium, saves it as a PNG and has ffmpeg mux it (`plugins/animate/skills/animate/tools/export.mjs`); `--gpu` and `--blur` are the only help it asks of the graphics chip. [raea](https://github.com/shinyobjectz/raea) is an engine an agent drives that draws Solid and Three.js scenes straight on the chip with no browser, and its published benchmark times twelve versions of one ad at 36.5 seconds against 12 minutes for a browser renderer. What this would test: whether a demo piece can be written as a raea scene at all, how long it takes on the machine the demos are exported on, and what the kit would lose (the shape-morph renderer, the reference measurer, the frame-hash check). Its licence is FSL-1.1-ALv2, which allows this use and bars shipping it inside a competing product, so the comparison stays our own script calling an installed binary. Unverified: whether raea's scene model can carry the kit's grammar. See [the Kaji note](https://vanipy.com/kaji/raea/). Tracked as [issue #30](https://github.com/irvan-putra/bayang/issues/30).
+
 The skill itself is unchanged from upstream; the original upstream README follows below. The fork's additions (demo videos, player site, notes) were built with AI assistance (Instinct and others). Not everything has been reviewed by Irvan.
 
 ---
