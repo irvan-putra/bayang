@@ -57,8 +57,8 @@ export async function instrumentPage(page, roots) {
 /** istanbul's per-file coverage ({ s, f, b }) as the summary shape the gate reads. */
 export function summaryOf(coverage) {
   const count = (counts) => ({ covered: counts.filter((n) => n > 0).length, total: counts.length });
-  const shortBranches = Object.entries(coverage.branchMap || {})
-    .filter(([key]) => (coverage.b[key] || []).some((n) => n === 0))
+  const shortBranches = Object.entries(coverage.branchMap)
+    .filter(([key]) => coverage.b[key].some((n) => n === 0))
     .map(([, branch]) => branch.loc.start.line)
     .sort((a, b) => a - b);
   const statements = count(Object.values(coverage.s));
@@ -74,7 +74,7 @@ export function summaryOf(coverage) {
   };
 }
 
-const keysOf = (map) => Object.keys(map || {}).join(',');
+const keysOf = (map) => Object.keys(map).join(',');
 
 /**
  * Two coverages of one file as one, keeping the higher count per measure. The maps
@@ -86,16 +86,18 @@ const keysOf = (map) => Object.keys(map || {}).join(',');
  */
 export function mergeCoverage(a, b) {
   if (keysOf(a.statementMap) !== keysOf(b.statementMap) || keysOf(a.fnMap) !== keysOf(b.fnMap) || keysOf(a.branchMap) !== keysOf(b.branchMap)) {
-    throw new Error(`cannot merge ${a.path || b.path}: the two runs were instrumented from different sources`);
+    throw new Error(`cannot merge ${a.path}: the two runs were instrumented from different sources`);
   }
+  // the guard above is what lets this be a plain index merge: the same keys in the
+  // same order means the same place, and the same number of arms on each branch
   const merge = (x, y) => {
     const out = {};
     for (const key of Object.keys(x)) {
-      out[key] = Array.isArray(x[key]) ? x[key].map((n, i) => Math.max(n, (y[key] || [])[i] || 0)) : Math.max(x[key], y[key] || 0);
+      out[key] = Array.isArray(x[key]) ? x[key].map((n, i) => Math.max(n, y[key][i])) : Math.max(x[key], y[key]);
     }
     return out;
   };
-  return { path: a.path || b.path, statementMap: a.statementMap, fnMap: a.fnMap, branchMap: a.branchMap, s: merge(a.s, b.s), f: merge(a.f, b.f), b: merge(a.b, b.b) };
+  return { path: a.path, statementMap: a.statementMap, fnMap: a.fnMap, branchMap: a.branchMap, s: merge(a.s, b.s), f: merge(a.f, b.f), b: merge(a.b, b.b) };
 }
 
 /**

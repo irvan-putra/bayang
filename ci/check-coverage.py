@@ -15,6 +15,7 @@ Exit codes: 0 every figure at 100, 1 a figure is short, 2 no usable report.
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 MEASURES = ("statements", "branches", "functions", "lines")
@@ -155,12 +156,68 @@ def load_limits(path):
     return limits
 
 
-def uncovered_lines(detail, name, measure):
-    """The lines a measure is short on, read from c8's json report.
+def browser_document(path):
+    """The browser report's per-file summaries, or {} when there is none to read.
 
-    The summary says how many are missing; only the json report says where, and an
-    accepted gap has to name a place rather than a whole measure.
+    The report is the only source that says where a browser-measured file is short:
+    c8's node report has those files at zero everywhere, because node never ran
+    them. Reading the node row for them made every line look uncovered, which is a
+    false red on exactly the files this gate was built to measure.
     """
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {name: summary for name, summary in document.items() if name != "files" and isinstance(summary, dict)}
+
+
+def untracked(names, root):
+    """The report's files that git does not track, or None when there is no repository.
+
+    A figure attributed to a path the repository does not have cannot be checked by
+    anyone, which makes it the same defect as a wrong number. None means the guard
+    could not run, not that every file is fine.
+    """
+    try:
+        top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        if top.returncode != 0:
+            return None
+        listed = subprocess.run(["git", "-C", root, "ls-files"], capture_output=True, text=True)
+    except OSError:
+        return None
+    if listed.returncode != 0:
+        return None
+    tracked = {os.path.normpath(path) for path in listed.stdout.splitlines()}
+    missing = []
+    for name in names:
+        relative = os.path.normpath(os.path.relpath(name, top.stdout.strip()))
+        if relative.startswith(".."):
+            continue
+        if relative not in tracked:
+            missing.append(name)
+    return missing
+
+
+def uncovered_lines(detail, name, measure, browser=None):
+    """The lines a measure is short on, from the report that measured the file.
+
+    The summary says how many are missing; only a per-file report says where, and an
+    accepted gap has to name a place rather than a whole measure. A file the browser
+    measured is read from the browser document: its node row is zeros, so reading
+    that row would report every line of it as short.
+    """
+    for path, summary in (browser or {}).items():
+        # the report and the browser document name the same file the same way: both
+        # are absolute, so equality is the match, and the suffix form covers a report
+        # written somewhere else naming this tree's file
+        if not (path == name or matches(name, path) or matches(path, name)):
+            continue
+        if measure != "branches":
+            return None
+        return {int(line) for line in summary.get("shortBranches") or []}
     file = None
     for path, data in detail.items():
         if path == name or path.endswith(os.sep + name) or name.endswith(path):
@@ -243,6 +300,18 @@ def gate(report_path, max_short):
         )
         return 1
 
+    missing = untracked(sorted(entries), root)
+    if missing:
+        for name in missing:
+            print("coverage gate: %s is named by the report and git does not track it" % name)
+        print(
+            "coverage gate: FAILED - the report and the tree disagree about which files exist, "
+            "so nothing it says can be checked against the source",
+            file=sys.stderr,
+        )
+        return 2
+    browser = browser_document(os.path.join(os.path.dirname(report_path), BROWSER_REPORT))
+
     limits_path = os.environ.get("COVERAGE_LIMITS") or os.path.join(root, "ci", LIMITS)
     try:
         limits = load_limits(limits_path)
@@ -280,7 +349,7 @@ def gate(report_path, max_short):
                 considered.add((name, measure))
                 continue
             if located:
-                where = uncovered_lines(detail, name, measure)
+                where = uncovered_lines(detail, name, measure, browser)
                 if where is None:
                     print(
                         "coverage gate: %s is listed with a location but no json report names its lines; "

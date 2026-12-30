@@ -310,5 +310,90 @@ class GateTest(unittest.TestCase):
             self.assertIn("holds no measured files", result.stderr)
 
 
+class BrowserLinesTest(unittest.TestCase):
+    """A browser-measured file's lines come from the browser report, not from node's row.
+
+    Node never ran the file, so c8's row for it is zeros everywhere. Reading that row
+    made every line of a browser file look uncovered, so a located entry could never
+    match and the gate reported lines it had invented as "not listed".
+    """
+
+    name = "plugins/animate/skills/animate/tools/page/export.js"
+    total = {"statements": (23, 23), "branches": (8, 10), "functions": (2, 2), "lines": (23, 23)}
+
+    def test_a_browser_file_short_at_its_listed_line_is_accepted(self):
+        entry = {
+            "file": self.name,
+            "measure": "branches",
+            "location": [7, 7],
+            "why": "the two 1080 fallbacks cannot be reached by any piece",
+            "proof": "no piece draws a frame without TIMELINE.width and TIMELINE.height",
+        }
+        # node never ran the file, so its row in c8's report is zeros: a branch at line 1
+        # that "did not run" is exactly what the old lookup read as an uncovered line
+        detail = {self.name: {"statementMap": {"0": {"start": {"line": 1}}}, "s": {"0": 0},
+                              "branchMap": {"0": {"loc": {"start": {"line": 1}, "end": {"line": 1}}, "type": "branch"}},
+                              "b": {"0": [0]}, "fnMap": {}, "f": {}}}
+        browser = {self.name: {**{m: block(*self.total[m]) for m in MEASURES}, "shortBranches": [7, 7]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            # a report names absolute paths; the limits entry names the repository-relative one
+            name = os.path.join(tmp, self.name)
+            result = run(tmp, report({name: self.total}, self.total), [entry], detail={name: detail[self.name]}, browser={name: browser[self.name]})
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("accepted gap", result.stdout)
+            self.assertNotIn("not listed", result.stdout)
+
+    def test_a_browser_line_the_entry_does_not_cover_is_still_short(self):
+        entry = {
+            "file": self.name,
+            "measure": "branches",
+            "location": [7, 7],
+            "why": "the two 1080 fallbacks cannot be reached by any piece",
+            "proof": "no piece draws a frame without TIMELINE.width and TIMELINE.height",
+        }
+        # node never ran the file, so its row in c8's report is zeros: a branch at line 1
+        # that "did not run" is exactly what the old lookup read as an uncovered line
+        detail = {self.name: {"statementMap": {"0": {"start": {"line": 1}}}, "s": {"0": 0},
+                              "branchMap": {"0": {"loc": {"start": {"line": 1}, "end": {"line": 1}}, "type": "branch"}},
+                              "b": {"0": [0]}, "fnMap": {}, "f": {}}}
+        browser = {self.name: {**{m: block(*self.total[m]) for m in MEASURES}, "shortBranches": [12]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            # a report names absolute paths; the limits entry names the repository-relative one
+            name = os.path.join(tmp, self.name)
+            result = run(tmp, report({name: self.total}, self.total), [entry], detail={name: detail[self.name]}, browser={name: browser[self.name]})
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("not listed: line 12", result.stdout)
+
+
+class ReportAndTreeTest(unittest.TestCase):
+    """A figure attributed to a path the repository does not have cannot be checked."""
+
+    def tracked_repository(self, tmp):
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(os.path.join(tmp, "tools", "page"), exist_ok=True)
+        real = os.path.join(tmp, "tools", "page", "real.js")
+        with open(real, "w", encoding="utf-8") as handle:
+            handle.write("const a = 1;\n")
+        subprocess.run(["git", "-C", tmp, "add", "tools/page/real.js"], check=True)
+        return real
+
+    def test_a_report_that_names_a_file_git_does_not_track_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.tracked_repository(tmp)
+            ghost = os.path.join(tmp, "tools", "page", "ghost.js")
+            result = run(tmp, report({ghost: all_at(10)}, all_at(10)))
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn("git does not track it", result.stdout)
+            self.assertIn("ghost.js", result.stdout)
+            self.assertIn("the report and the tree disagree", result.stderr)
+
+    def test_a_report_of_a_tracked_file_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real = self.tracked_repository(tmp)
+            result = run(tmp, report({real: all_at(10)}, all_at(10)))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("PASSED", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
