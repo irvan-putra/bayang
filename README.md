@@ -12,7 +12,7 @@ What this fork adds on top of upstream:
 
 Open work, grouped by area. Each line is one issue and the issue holds the detail.
 
-**Coverage of the tools**
+### Coverage of the tools
 
 - [Bring the animate tools and the grow piece to 100](https://github.com/irvan-putra/bayang/issues/2)
 - [Cover the animate tools and the grow piece, so the gate has a report to read](https://github.com/irvan-putra/bayang/issues/3)
@@ -27,27 +27,27 @@ Open work, grouped by area. Each line is one issue and the issue holds the detai
 - [Cover the coverage module's four default arms: no environment, no roots, and a root that is not there](https://github.com/irvan-putra/bayang/issues/22)
 - [Coverage: textcheck's default bridge tolerance, a piece with no shots or bridges, and two regions that report zero anyway](https://github.com/irvan-putra/bayang/issues/26)
 
-**The browser pass**
+### The browser pass
 
 - [Browser coverage: the grow piece in a real browser, with a gate on the figure](https://github.com/irvan-putra/bayang/issues/5)
 
-**The gate**
+### The gate
 
 - [The tools' dependencies float on carets with no lockfile, so a release can change the gate's figures](https://github.com/irvan-putra/bayang/issues/6)
 - [The coverage gate prints a pass before it prints the fail](https://github.com/irvan-putra/bayang/issues/7)
 - [The gate needs a limits file for gaps no test can close](https://github.com/irvan-putra/bayang/issues/12)
 - [The gate crashes on a browser report that carries the unmatched-files list](https://github.com/irvan-putra/bayang/issues/19)
 
-**The review sheet**
+### The review sheet
 
 - [Reviewing a second format reads the main format's frames, so the sheet shows the wrong picture](https://github.com/irvan-putra/bayang/issues/9)
 - [Review.mjs prints the wrong BPM on a card and dies on a mix it cannot read](https://github.com/irvan-putra/bayang/issues/14)
 
-**Ideas**
+### Ideas
 
 - [Draw a demo piece with raea's GPU renderer, and measure what changes](https://github.com/irvan-putra/bayang/issues/30)
 
-**Media**
+### Media
 
 - [Media host: before/after demo clips for upstream PR cth9191/animate#7](https://github.com/irvan-putra/bayang/issues/1)
 
