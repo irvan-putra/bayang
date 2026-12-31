@@ -9,3 +9,7 @@ plugins/**/index.html
 plugins/**/review/
 coverage-browser-*.json
 coverage/
+
+# Bytecode: machine and Python-version specific, and it dirties every run
+__pycache__/
+*.pyc

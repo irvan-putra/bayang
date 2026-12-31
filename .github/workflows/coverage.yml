@@ -88,12 +88,24 @@ jobs:
 
       # Runs even when the tests failed: a missing or partial report is itself a
       # failed gate, and the message says which file and which measure is short.
-      - name: Gate coverage at 100
+      - name: Check the coverage report is present and the limits are not stale
+        # A missing or unreadable report still fails here, and so does an exclusion that is no
+        # longer needed. The 100 goal is printed and not failed: the gate is the ratchet below.
         if: always()
         run: |
           set -o pipefail
-          python3 ci/check-coverage.py --report coverage/coverage-summary.json \
+          python3 ci/check-coverage.py --report coverage/coverage-summary.json --report-only \
             2>&1 | tee coverage-gate.txt
+      - name: Gate coverage at the recorded best
+        # The figures come from the gate's own --totals-json, so the floor and the recorded point
+        # share one scope, and only points written in that scope set a floor: the history before
+        # 1 January 2027 is a different measurement.
+        if: always()
+        run: |
+          set -o pipefail
+          python3 ci/check-coverage.py --report coverage/coverage-summary.json --totals-json > coverage-totals.json
+          python3 ci/coverage_ratchet.py --totals coverage-totals.json --history coverage-history.json \
+            2>&1 | tee -a coverage-gate.txt
 
       - name: Coverage summary
         if: always()

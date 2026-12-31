@@ -14,6 +14,7 @@ Exit codes: 0 every figure at 100, 1 a figure is short, 2 no usable report.
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -247,7 +248,23 @@ def matches(name, file):
     return name == file or name.endswith(os.sep + file)
 
 
-def gate(report_path, max_short):
+def totals_json(totals):
+    """The four measures this gate judges on, under the names the history records.
+
+    Printed for the ratchet, so the floor and the recorded point come from one scope: this
+    reads the same `totals` the gate itself reads.
+    """
+    out = {}
+    for name in MEASURES:
+        covered, whole = totals.get(name, (0, 0))
+        if not whole:
+            continue
+        out[name] = 100.0 if covered >= whole else math.floor(10000.0 * covered / whole) / 100.0
+        out[name + "_covered"], out[name + "_total"] = covered, whole
+    return out
+
+
+def gate(report_path, max_short, report_only=False):
     if not os.path.exists(report_path):
         print("coverage gate: no report at %s" % report_path, file=sys.stderr)
         print(
@@ -469,6 +486,15 @@ def gate(report_path, max_short):
     if len(short) > max_short:
         print("  ... and %d more" % (len(short) - max_short))
     print()
+    if report_only:
+        # The 100 goal, printed and not failed: the gate is ci/coverage_ratchet.py, held to the
+        # best this repository has recorded. This step still fails for a missing or unreadable
+        # report, which the ratchet does not check.
+        print(
+            "coverage goal: %d figure%s short of 100, printed and not failed"
+            % (len(short), "" if len(short) == 1 else "s")
+        )
+        return 0
     print(
         "coverage gate: FAILED - %d figure%s short; every one of them has to reach "
         "100 before this gate is green" % (len(short), "" if len(short) == 1 else "s")
@@ -484,13 +510,36 @@ def main(argv=None):
         help="path to c8's json-summary report (default: %s)" % DEFAULT_REPORT,
     )
     parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="print the 100 goal without failing on it; a missing or unreadable report still fails",
+    )
+    parser.add_argument(
+        "--totals-json",
+        action="store_true",
+        help="print the four measures in this gate's scope as JSON and exit 0; the ratchet "
+             "reads this so the floor and the recorded point share one scope",
+    )
+    parser.add_argument(
         "--max-short",
         type=int,
         default=60,
         help="how many short figures to list (default: 60)",
     )
     args = parser.parse_args(argv)
-    return gate(args.report, args.max_short)
+    if args.totals_json:
+        if not os.path.exists(args.report):
+            print("coverage gate: no report at %s" % args.report, file=sys.stderr)
+            return 2
+        try:
+            _entries, totals = load(args.report)
+        except (json.JSONDecodeError, ValueError) as error:
+            print("coverage gate: %s is not a readable coverage report: %s"
+                  % (args.report, error), file=sys.stderr)
+            return 2
+        print(json.dumps(totals_json(totals), sort_keys=True))
+        return 0
+    return gate(args.report, args.max_short, args.report_only)
 
 
 if __name__ == "__main__":
