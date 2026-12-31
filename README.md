@@ -10,21 +10,46 @@ What this fork adds on top of upstream:
 
 ## Roadmap
 
-One line per item, each pointing at its issue.
+Open work, grouped by area. Each line is one issue and the issue holds the detail.
 
-- **Draw the demo pieces on the GPU instead of in a headless browser (idea).** The export draws every frame in Playwright's Chromium, saves it as a PNG and has ffmpeg mux it (`plugins/animate/skills/animate/tools/export.mjs`); `--gpu` and `--blur` are the only help it asks of the graphics chip. [raea](https://github.com/shinyobjectz/raea) is an engine an agent drives that draws Solid and Three.js scenes straight on the chip with no browser, and its published benchmark times twelve versions of one ad at 36.5 seconds against 12 minutes for a browser renderer. What this would test: whether a demo piece can be written as a raea scene at all, how long it takes on the machine the demos are exported on, and what the kit would lose (the shape-morph renderer, the reference measurer, the frame-hash check). Its licence is FSL-1.1-ALv2, which allows this use and bars shipping it inside a competing product, so the comparison stays our own script calling an installed binary. Unverified: whether raea's scene model can carry the kit's grammar. See [the Kaji note](https://vanipy.com/kaji/raea/). Tracked as [issue #30](https://github.com/irvan-putra/bayang/issues/30).
+**Coverage of the tools**
 
-The skill itself is unchanged from upstream; the original upstream README follows below. The fork's additions (demo videos, player site, notes) were built with AI assistance (Instinct and others). Not everything has been reviewed by Irvan.
+- [Bring the animate tools and the grow piece to 100](https://github.com/irvan-putra/bayang/issues/2)
+- [Cover the animate tools and the grow piece, so the gate has a report to read](https://github.com/irvan-putra/bayang/issues/3)
+- [Coverage gate: 18 figures short across 14 files, and review.mjs carries most of them](https://github.com/irvan-putra/bayang/issues/8)
+- [The tools write their own browser coverage and the gate never reads it](https://github.com/irvan-putra/bayang/issues/10)
+- [The per-tool coverage reports are folded before any test writes them](https://github.com/irvan-putra/bayang/issues/13)
+- [The suite splits its own list so no workflow has to know how long a file takes](https://github.com/irvan-putra/bayang/issues/16)
+- [A limits entry excuses a whole measure, so one arm's entry hides every other gap in it](https://github.com/irvan-putra/bayang/issues/17)
+- [Review.mjs still has ten branch arms uncovered after the review pass was covered](https://github.com/irvan-putra/bayang/issues/18)
+- [Cover the export's last branches: a page console error, a voice-over with no music level, and a landscape caption burn](https://github.com/irvan-putra/bayang/issues/20)
+- [Cover the voice tool's last two branches: an option with no value, and a partly-heard word-time line](https://github.com/irvan-putra/bayang/issues/21)
+- [Cover the coverage module's four default arms: no environment, no roots, and a root that is not there](https://github.com/irvan-putra/bayang/issues/22)
+- [Coverage: textcheck's default bridge tolerance, a piece with no shots or bridges, and two regions that report zero anyway](https://github.com/irvan-putra/bayang/issues/26)
 
----
+**The browser pass**
 
-# Animate — procedural animation in any style, for Claude Code
+- [Browser coverage: the grow piece in a real browser, with a gate on the figure](https://github.com/irvan-putra/bayang/issues/5)
 
-A Claude Code skill that makes short animated videos entirely in code: one `<canvas>`, drawn and scored procedurally, deterministic frame by frame, rendered to MP4 with a headless browser and ffmpeg. Explainers, histories, little stories — in one of the built-in styles, or in a new look matched from your own references.
+**The gate**
 
-![the built-in styles](docs/styles.png)
+- [The tools' dependencies float on carets with no lockfile, so a release can change the gate's figures](https://github.com/irvan-putra/bayang/issues/6)
+- [The coverage gate prints a pass before it prints the fail](https://github.com/irvan-putra/bayang/issues/7)
+- [The gate needs a limits file for gaps no test can close](https://github.com/irvan-putra/bayang/issues/12)
+- [The gate crashes on a browser report that carries the unmatched-files list](https://github.com/irvan-putra/bayang/issues/19)
 
-*The built-in styles, each a frame from its demo piece: cut paper, crosshatch ink, riso print, sketchbook, math, pixel, isometric — and the eighth slot: any other look, made from your references.*
+**The review sheet**
+
+- [Reviewing a second format reads the main format's frames, so the sheet shows the wrong picture](https://github.com/irvan-putra/bayang/issues/9)
+- [Review.mjs prints the wrong BPM on a card and dies on a mix it cannot read](https://github.com/irvan-putra/bayang/issues/14)
+
+**Ideas**
+
+- [Draw a demo piece with raea's GPU renderer, and measure what changes](https://github.com/irvan-putra/bayang/issues/30)
+
+**Media**
+
+- [Media host: before/after demo clips for upstream PR cth9191/animate#7](https://github.com/irvan-putra/bayang/issues/1)
 
 ## How it works
 
