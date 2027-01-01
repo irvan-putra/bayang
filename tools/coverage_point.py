@@ -243,7 +243,9 @@ def main(argv=None):
     now = args.now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     doc = load(args.history)
-    point = dict(run_id=run_id, run_at=now, **counts)
+    # The scope this point was measured in: the gate's own, every class the app ships. A point that
+    # names no scope and no source cannot set a floor, so the recorder writes both or nothing.
+    point = dict(run_id=run_id, run_at=now, scope="coverage-gate", **counts)
     commit = args.commit or os.environ.get("GITHUB_SHA")
     if commit:
         point["commit"] = commit
