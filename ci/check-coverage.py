@@ -194,7 +194,13 @@ def untracked(names, root):
     tracked = {os.path.normpath(path) for path in listed.stdout.splitlines()}
     missing = []
     for name in names:
-        relative = os.path.normpath(os.path.relpath(name, top.stdout.strip()))
+        # The report names files relative to the repository root, whatever directory the gate is
+        # run from: resolving them against the current directory instead made a report written at
+        # the root look untracked when the gate ran from ci/, which is how a test that passes under
+        # `python3 -m unittest ci.test_coverage_ratchet` fails under `python3 -m unittest
+        # test_coverage_ratchet` from inside ci/ (bayang #35).
+        absolute = name if os.path.isabs(name) else os.path.join(root, name)
+        relative = os.path.normpath(os.path.relpath(absolute, top.stdout.strip()))
         if relative.startswith(".."):
             continue
         if relative not in tracked:
