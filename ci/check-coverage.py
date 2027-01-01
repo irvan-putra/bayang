@@ -260,7 +260,10 @@ def totals_json(totals):
     Printed for the ratchet, so the floor and the recorded point come from one scope: this
     reads the same `totals` the gate itself reads.
     """
-    out = {}
+    # The scope these figures were measured in. A floor recorded here cannot be compared with a run
+    # judged somewhere else, and ci/coverage_ratchet.py refuses that comparison rather than making
+    # it.
+    out = {"scope": "coverage-gate"}
     for name in MEASURES:
         covered, whole = totals.get(name, (0, 0))
         if not whole:
